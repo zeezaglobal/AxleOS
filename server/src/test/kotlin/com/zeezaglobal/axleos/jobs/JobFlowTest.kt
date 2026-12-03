@@ -138,6 +138,9 @@ class JobFlowTest {
             assertEquals(HttpStatusCode.BadRequest, client.postJson("/customer/jobs/${job.id}/quote", QuoteResponseRequest(false), anu).status)
             val asked = client.postJson("/customer/jobs/${job.id}/quote", QuoteResponseRequest(false, "Skip the labour charge?"), anu)
             assertEquals(JobStage.CHANGES_REQUESTED, asked.body<CustomerJobView>().stage)
+            // The vehicle card stops saying the quote is waiting for approval.
+            val askedCar = client.get("/customer/vehicles") { bearerAuth(anu) }.body<List<MyVehicleDto>>().single()
+            assertEquals(JobService.CHANGES_REQUESTED_NOTE, askedCar.statusNote)
 
             // ...the mechanic sends a new version, and the customer accepts it from the link page with an SMS code.
             client.postJson("/mechanic/jobs/${job.id}/quote", SendQuoteRequest(listOf(QuoteItem("Brake pads", 250_000))), shop.mechanic)

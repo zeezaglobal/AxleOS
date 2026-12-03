@@ -179,9 +179,24 @@ class CustomerViewModel(
         }
         submit {
             val updated = session.respondToQuote(jobId, accept, comment.trim())
+            // The answer also changes the vehicle's status note. The answer is already in,
+            // so a failed reload is left for the next refresh.
+            val vehicles = try {
+                session.vehicles()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
             _state.update { state ->
                 val home = state.screen as? CustomerScreen.Home ?: return@update state.copy(busy = false)
-                state.copy(busy = false, screen = home.copy(jobs = home.jobs.map { if (it.id == updated.id) updated else it }))
+                state.copy(
+                    busy = false,
+                    screen = home.copy(
+                        jobs = home.jobs.map { if (it.id == updated.id) updated else it },
+                        vehicles = vehicles ?: home.vehicles,
+                    ),
+                )
             }
         }
     }

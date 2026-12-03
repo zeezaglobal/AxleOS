@@ -199,7 +199,7 @@ class JobService(
             val quote = jobs.addQuote(job.id, (previous.maxOfOrNull { it.version } ?: 0) + 1, items, note)
             jobs.markVideosSent(job.id, VideoKind.INSPECTION)
             jobs.setStage(job.id, JobStage.QUOTE_SENT)
-            vehicles.updateStatus(job.vehicleId, VehicleStatus.INSPECTION, "Quote sent, waiting for your approval")
+            vehicles.updateStatus(job.vehicleId, VehicleStatus.INSPECTION, QUOTE_SENT_NOTE)
             toDto(jobs.findById(job.id)!!) to quote
         }
         tellCustomer(
@@ -288,6 +288,8 @@ class JobService(
             } else {
                 jobs.setQuoteStatus(quote.id, QuoteStatus.CHANGES_REQUESTED, comment)
                 jobs.setStage(job.id, JobStage.CHANGES_REQUESTED)
+                // The "waiting for your approval" note no longer holds.
+                vehicles.updateStatus(job.vehicleId, VehicleStatus.INSPECTION, CHANGES_REQUESTED_NOTE)
             }
             val updated = jobs.findById(job.id)!!
             toCustomerView(updated) to toDto(updated)
@@ -387,8 +389,12 @@ class JobService(
     private fun newLinkToken(): String =
         Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(24).also(random::nextBytes))
 
-    private companion object {
+    companion object {
         /** ₹1 crore, in paise. */
-        const val MAX_AMOUNT = 1_000_000_000L
+        private const val MAX_AMOUNT = 1_000_000_000L
+
+        // The vehicle's status note while its quote is out, shown on the customer's vehicle card.
+        const val QUOTE_SENT_NOTE = "Quote sent, waiting for your approval"
+        const val CHANGES_REQUESTED_NOTE = "You asked for changes. Your mechanic is preparing a new quote."
     }
 }

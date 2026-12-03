@@ -11,6 +11,7 @@ import com.zeezaglobal.axleos.data.InMemoryTokenStore
 import com.zeezaglobal.axleos.data.NoPushClient
 import com.zeezaglobal.axleos.data.PushClient
 import com.zeezaglobal.axleos.data.TokenStore
+import com.zeezaglobal.axleos.ui.AxleTheme
 
 /**
  * The AxleOS customer app, shared by Android and iOS. Workshop staff use the web portal instead.
@@ -26,8 +27,8 @@ fun App(
     push: PushClient = NoPushClient,
 ) {
     val viewModel = viewModel { CustomerViewModel(CustomerApi(serverUrl), tokenStore, serverUrl, push) }
-    MaterialTheme {
-        Surface {
+    AxleTheme {
+        Surface(color = MaterialTheme.colorScheme.background) {
             CustomerApp(viewModel)
         }
     }

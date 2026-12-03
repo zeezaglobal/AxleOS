@@ -1,5 +1,6 @@
 package com.zeezaglobal.axleos.customer
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,9 +22,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,13 +72,19 @@ import com.zeezaglobal.axleos.platform.SystemBackHandler
 import com.zeezaglobal.axleos.ui.ErrorText
 import com.zeezaglobal.axleos.ui.FormPage
 import com.zeezaglobal.axleos.ui.PrimaryButton
+import com.zeezaglobal.axleos.ui.SecondaryButton
+import com.zeezaglobal.axleos.ui.SmallPrimaryButton
+import com.zeezaglobal.axleos.ui.SmallSecondaryButton
+import com.zeezaglobal.axleos.ui.TeslaCard
+import com.zeezaglobal.axleos.ui.axleExtra
+import com.zeezaglobal.axleos.ui.teslaTextFieldColors
 
 @Composable
 fun CustomerApp(viewModel: CustomerViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     when (val screen = state.screen) {
         CustomerScreen.Starting -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
         CustomerScreen.EnterPhone -> PhoneScreen(state.busy, state.error, viewModel::sendCode)
         is CustomerScreen.EnterCode -> {
@@ -112,6 +118,8 @@ private fun PhoneScreen(busy: Boolean, error: String?, onSend: (String) -> Unit)
             label = { Text("Mobile number") },
             supportingText = { Text("Use the number your workshop has. We'll text you a code.") },
             singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = teslaTextFieldColors(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onSend(phone) }),
             modifier = Modifier.fillMaxWidth(),
@@ -141,6 +149,8 @@ private fun CodeScreen(
             },
             label = { Text("Code") },
             singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = teslaTextFieldColors(),
             textStyle = TextStyle(fontSize = 24.sp, letterSpacing = 8.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onVerify(code) }),
@@ -168,11 +178,21 @@ private fun HomeScreen(
 ) {
     val profile = screen.profile
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
                 title = {
                     Column {
-                        Text(if (profile.name.isNotBlank()) "Hi, ${profile.name.substringBefore(' ')}" else "Welcome")
+                        Text(
+                            if (profile.name.isNotBlank()) "Hi, ${profile.name.substringBefore(' ')}" else "Welcome",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
                         Text(profile.phone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
@@ -184,7 +204,15 @@ private fun HomeScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (screen.loading) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
+            if (screen.loading) {
+                LinearProgressIndicator(
+                    Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
+            } else {
+                Spacer(Modifier.height(4.dp))
+            }
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 screen.loadError?.let { message -> item { ErrorCard(message, onRefresh) } }
                 item {
@@ -212,8 +240,17 @@ private fun HomeScreen(
 @Composable
 private fun Bell(unread: Int, onClick: () -> Unit) {
     TextButton(onClick = onClick) {
-        BadgedBox(badge = { if (unread > 0) Badge { Text(if (unread > 9) "9+" else unread.toString()) } }) {
-            Text("🔔", style = MaterialTheme.typography.titleLarge)
+        BadgedBox(
+            badge = {
+                if (unread > 0) {
+                    Badge(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) { Text(if (unread > 9) "9+" else unread.toString()) }
+                }
+            },
+        ) {
+            Text("🔔", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -222,10 +259,20 @@ private fun Bell(unread: Int, onClick: () -> Unit) {
 @Composable
 private fun InboxScreen(screen: CustomerScreen.Home, onBack: () -> Unit, onOpenVehicleJob: (String) -> Unit) {
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Notifications") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("←", style = MaterialTheme.typography.titleLarge) } },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                title = { Text("Notifications", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) {
+                        Text("←", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                },
             )
         },
     ) { padding ->
@@ -245,7 +292,7 @@ private fun InboxScreen(screen: CustomerScreen.Home, onBack: () -> Unit, onOpenV
                     Box(if (opensJob) Modifier.clickable { onOpenVehicleJob(vehicleId!!) } else Modifier) {
                         NotificationRow(notification)
                     }
-                    HorizontalDivider()
+                    HorizontalDivider(color = axleExtra().hairline)
                 }
             }
         }
@@ -254,7 +301,7 @@ private fun InboxScreen(screen: CustomerScreen.Home, onBack: () -> Unit, onOpenV
 
 @Composable
 private fun NotificationRow(notification: CustomerNotificationDto) {
-    val highlight = if (notification.read) Color.Transparent else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+    val highlight = if (notification.read) Color.Transparent else axleExtra().fieldBackground
     Column(
         Modifier.fillMaxWidth().background(highlight).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -292,17 +339,18 @@ private fun timeAgo(epochMillis: Long): String {
 
 @Composable
 private fun StatusChip(status: VehicleStatus) {
+    val extra = axleExtra()
     val (container, content) = when (status) {
-        VehicleStatus.READY -> Color(0xFF1B873F) to Color.White
+        VehicleStatus.READY -> extra.successContainer to extra.success
         VehicleStatus.DELIVERED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-        VehicleStatus.WAITING_FOR_PARTS -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-        else -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        VehicleStatus.WAITING_FOR_PARTS -> extra.warningContainer to extra.warning
+        else -> extra.accentContainer to extra.onAccentContainer
     }
     Text(
         status.displayName,
         color = content,
         style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.background(container, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier = Modifier.background(container, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
     )
 }
 
@@ -310,7 +358,9 @@ private fun StatusChip(status: VehicleStatus) {
 private fun Menu(onRefresh: () -> Unit, onLogout: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
+        TextButton(onClick = { open = true }) {
+            Text("⋮", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Refresh") }, onClick = { open = false; onRefresh() })
             DropdownMenuItem(text = { Text("Sign out") }, onClick = { open = false; onLogout() })
@@ -320,8 +370,8 @@ private fun Menu(onRefresh: () -> Unit, onLogout: () -> Unit) {
 
 @Composable
 private fun VehicleCard(vehicle: MyVehicleDto, job: CustomerJobView?, onOpenJob: (String) -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    TeslaCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     vehicle.registrationNumber,
@@ -337,7 +387,7 @@ private fun VehicleCard(vehicle: MyVehicleDto, job: CustomerJobView?, onOpenJob:
                     .joinToString(" · "),
                 style = MaterialTheme.typography.bodyLarge,
             )
-            Text(vehicle.status.customerMessage, style = MaterialTheme.typography.bodyMedium)
+            Text(vehicle.status.customerMessage, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (vehicle.statusNote.isNotEmpty()) {
                 Text("Note: ${vehicle.statusNote}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -349,16 +399,16 @@ private fun VehicleCard(vehicle: MyVehicleDto, job: CustomerJobView?, onOpenJob:
                 )
             }
             if (job != null) {
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = axleExtra().hairline)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Your mechanic: ${job.mechanicName}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         Text(customerStep(job), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (job.stage == JobStage.QUOTE_SENT) {
-                        Button(onClick = { onOpenJob(job.id) }) { Text("Review quote") }
+                        SmallPrimaryButton("Review quote") { onOpenJob(job.id) }
                     } else {
-                        OutlinedButton(onClick = { onOpenJob(job.id) }) { Text("View") }
+                        SmallSecondaryButton("View") { onOpenJob(job.id) }
                     }
                 }
             }
@@ -368,8 +418,8 @@ private fun VehicleCard(vehicle: MyVehicleDto, job: CustomerJobView?, onOpenJob:
 
 @Composable
 private fun NoVehicles(profile: CustomerProfile) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    TeslaCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("No vehicles yet", style = MaterialTheme.typography.titleMedium)
             Text(
                 "When your workshop adds your vehicle under ${profile.phone}, it shows up here.",
@@ -382,7 +432,13 @@ private fun NoVehicles(profile: CustomerProfile) {
 
 @Composable
 private fun ErrorCard(message: String, onRetry: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), modifier = Modifier.fillMaxWidth()) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, axleExtra().hairline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp)) {
             Text(message, color = MaterialTheme.colorScheme.onErrorContainer)
             TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End)) { Text("Retry") }
@@ -412,15 +468,25 @@ private fun JobScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
                 title = {
                     Column {
                         Text(job.registrationNumber, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                         Text("${job.vehicleName} · ${job.workshopName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
-                navigationIcon = { TextButton(onClick = onBack) { Text("←", style = MaterialTheme.typography.titleLarge) } },
+                navigationIcon = {
+                    TextButton(onClick = onBack) {
+                        Text("←", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                },
             )
         },
     ) { padding ->
@@ -440,8 +506,8 @@ private fun JobScreen(
 
 @Composable
 private fun VideoRow(video: JobVideoDto, mechanic: String, onWatch: () -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = onWatch)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    TeslaCard(Modifier.fillMaxWidth().clickable(onClick = onWatch)) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("▶", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 16.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -463,8 +529,8 @@ private fun VideoRow(video: JobVideoDto, mechanic: String, onWatch: () -> Unit) 
 private fun QuoteCard(job: CustomerJobView, quote: QuoteDto, busy: Boolean, error: String?, onRespond: (String, Boolean, String) -> Unit) {
     var asking by rememberSaveable(quote.id) { mutableStateOf(false) }
     var comment by rememberSaveable(quote.id) { mutableStateOf("") }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    TeslaCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(if (quote.version > 1) "Updated quote" else "Quote", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             quote.items.forEach { item ->
                 Row {
@@ -472,7 +538,7 @@ private fun QuoteCard(job: CustomerJobView, quote: QuoteDto, busy: Boolean, erro
                     Text(formatRupees(item.amount))
                 }
             }
-            HorizontalDivider()
+            HorizontalDivider(color = axleExtra().hairline)
             Row {
                 Text("Total", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Text(formatRupees(quote.total), fontWeight = FontWeight.Bold)
@@ -485,20 +551,22 @@ private fun QuoteCard(job: CustomerJobView, quote: QuoteDto, busy: Boolean, erro
                         OutlinedTextField(
                             comment, { comment = it.take(500) },
                             label = { Text("What should change?") },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = teslaTextFieldColors(),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { asking = false }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                            Button(onClick = { onRespond(job.id, false, comment) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Send to mechanic") }
+                            SecondaryButton("Cancel", busy, Modifier.weight(1f)) { asking = false }
+                            PrimaryButton("Send to mechanic", busy, Modifier.weight(1f)) { onRespond(job.id, false, comment) }
                         }
                     } else {
-                        Button(onClick = { onRespond(job.id, true, "") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (busy) "Please wait…" else "Accept ${formatRupees(quote.total)}")
+                        PrimaryButton(if (busy) "Please wait…" else "Accept ${formatRupees(quote.total)}", busy) {
+                            onRespond(job.id, true, "")
                         }
-                        OutlinedButton(onClick = { asking = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Request changes") }
+                        SecondaryButton("Request changes", busy) { asking = true }
                     }
                 }
-                QuoteStatus.ACCEPTED -> Text("You accepted this quote.", color = Color(0xFF1B873F), fontWeight = FontWeight.SemiBold)
+                QuoteStatus.ACCEPTED -> Text("You accepted this quote.", color = axleExtra().success, fontWeight = FontWeight.SemiBold)
                 QuoteStatus.CHANGES_REQUESTED -> Text(
                     "You asked: \"${quote.customerComment}\". ${job.mechanicName} will send an updated quote.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -13,21 +13,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -45,7 +40,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.zeezaglobal.axleos.api.JobDto
 import com.zeezaglobal.axleos.api.JobStage
@@ -57,6 +51,16 @@ import com.zeezaglobal.axleos.api.VideoKind
 import com.zeezaglobal.axleos.api.formatRupees
 import com.zeezaglobal.axleos.mechanic.MechanicState
 import com.zeezaglobal.axleos.mechanic.Upload
+import com.zeezaglobal.axleos.ui.EmailField
+import com.zeezaglobal.axleos.ui.ErrorText
+import com.zeezaglobal.axleos.ui.FormPage
+import com.zeezaglobal.axleos.ui.PasswordField
+import com.zeezaglobal.axleos.ui.PrimaryButton
+import com.zeezaglobal.axleos.ui.SmallPrimaryButton
+import com.zeezaglobal.axleos.ui.SmallSecondaryButton
+import com.zeezaglobal.axleos.ui.TeslaCard
+import com.zeezaglobal.axleos.ui.axleExtra
+import com.zeezaglobal.axleos.ui.teslaTextFieldColors
 import java.math.BigDecimal
 
 // ---- Sign in ----
@@ -65,24 +69,12 @@ import java.math.BigDecimal
 fun SignInScreen(busy: Boolean, error: String?, onSignIn: (String, String) -> Unit) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
-    Box(Modifier.fillMaxSize().imePadding().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("AxleOS Mechanic", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            Text("Sign in with the account your workshop made for you.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(
-                email, { email = it }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-            )
-            OutlinedTextField(
-                password, { password = it }, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            )
-            Message(error = error)
-            Button(onClick = { onSignIn(email, password) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(if (busy) "Signing in…" else "Sign in")
-            }
-        }
+    FormPage("AxleOS Mechanic", "Sign in with the account your workshop made for you.") {
+        EmailField(email) { email = it }
+        PasswordField("Password", password, { password = it }, ImeAction.Done) { onSignIn(email, password) }
+        ErrorText(error)
+        Spacer(Modifier.height(8.dp))
+        PrimaryButton(if (busy) "Signing in…" else "Sign in", busy = busy) { onSignIn(email, password) }
     }
 }
 
@@ -95,7 +87,7 @@ fun JobsScreen(state: MechanicState, onOpen: (String) -> Unit, onRefresh: () -> 
         TopAppBar(
             title = {
                 Column {
-                    Text("My jobs")
+                    Text("My jobs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     state.user?.let { Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             },
@@ -118,7 +110,7 @@ fun JobsScreen(state: MechanicState, onOpen: (String) -> Unit, onRefresh: () -> 
                     }
                 }
                 items(state.jobs, key = { it.id }) { job ->
-                    Card(Modifier.fillMaxWidth().clickable { onOpen(job.id) }) {
+                    TeslaCard(Modifier.fillMaxWidth().clickable { onOpen(job.id) }) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Plate(job.registrationNumber, Modifier.weight(1f))
@@ -175,7 +167,7 @@ fun JobScreen(job: JobDto, state: MechanicState, actions: JobActions) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Card(Modifier.fillMaxWidth()) {
+                TeslaCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(job.vehicleName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -212,14 +204,12 @@ fun JobScreen(job: JobDto, state: MechanicState, actions: JobActions) {
                 val latest = job.quotes.firstOrNull()
                 Step(2, "Inspect and send a quote", done = job.stage in AFTER_QUOTE, active = job.stage in QUOTE_STAGES) {
                     if (job.stage == JobStage.CHANGES_REQUESTED && latest != null) {
-                        Banner("${job.customerName} asked: \"${latest.customerComment}\"", MaterialTheme.colorScheme.tertiaryContainer)
+                        Banner("${job.customerName} asked: \"${latest.customerComment}\"", axleExtra().warningContainer)
                     }
                     Videos(job.videos.filter { it.kind == VideoKind.INSPECTION }, actions.onWatch)
                     if (job.stage in QUOTE_STAGES) {
                         Text("Show the problem on video, then list the work and prices.", style = MaterialTheme.typography.bodyMedium)
-                        OutlinedButton(onClick = { actions.onRecord(VideoKind.INSPECTION) }, enabled = idle, modifier = Modifier.fillMaxWidth()) {
-                            Text("Record inspection video")
-                        }
+                        SmallSecondaryButton("Record inspection video", modifier = Modifier.fillMaxWidth(), enabled = idle) { actions.onRecord(VideoKind.INSPECTION) }
                         QuoteEditor(
                             key = "${job.id}:${latest?.id}",
                             start = latest?.items.orEmpty(),
@@ -267,8 +257,7 @@ private val AFTER_QUOTE = setOf(JobStage.QUOTE_SENT, JobStage.QUOTE_ACCEPTED, Jo
 
 @Composable
 private fun Step(number: Int, title: String, done: Boolean, active: Boolean, content: @Composable () -> Unit) {
-    val colors = if (active) CardDefaults.cardColors() else CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    Card(Modifier.fillMaxWidth(), colors = colors, border = if (active) null else CardDefaults.outlinedCardBorder()) {
+    TeslaCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -276,7 +265,7 @@ private fun Step(number: Int, title: String, done: Boolean, active: Boolean, con
                     color = if (done) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .background(if (done) Color(0xFF1B873F) else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
+                        .background(if (done) axleExtra().success else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
                         .padding(horizontal = 10.dp, vertical = 2.dp),
                 )
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
@@ -289,8 +278,8 @@ private fun Step(number: Int, title: String, done: Boolean, active: Boolean, con
 @Composable
 private fun Buttons(record: String, onRecord: () -> Unit, send: String?, onSend: () -> Unit, enabled: Boolean) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onRecord, enabled = enabled, modifier = Modifier.weight(1f)) { Text(record) }
-        if (send != null) Button(onClick = onSend, enabled = enabled, modifier = Modifier.weight(1f)) { Text(send) }
+        SmallSecondaryButton(record, modifier = Modifier.weight(1f), enabled = enabled) { onRecord() }
+        if (send != null) SmallPrimaryButton(send, modifier = Modifier.weight(1f), enabled = enabled) { onSend() }
     }
 }
 
@@ -310,7 +299,7 @@ private fun Videos(videos: List<JobVideoDto>, onWatch: (JobVideoDto) -> Unit) {
 
 @Composable
 private fun UploadProgress(upload: Upload) {
-    Card(Modifier.fillMaxWidth()) {
+    TeslaCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Uploading ${upload.kind.displayName.lowercase()} video… ${(upload.progress * 100).toInt()}%")
             LinearProgressIndicator(progress = { upload.progress }, modifier = Modifier.fillMaxWidth())
@@ -327,7 +316,7 @@ private fun QuoteSummary(quote: QuoteDto) {
                 Text(formatRupees(item.amount))
             }
         }
-        HorizontalDivider()
+        HorizontalDivider(color = axleExtra().hairline)
         Row {
             Text("Total (version ${quote.version})", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(formatRupees(quote.total), fontWeight = FontWeight.SemiBold)
@@ -368,10 +357,12 @@ private fun QuoteEditor(
                 OutlinedTextField(
                     description, { v -> fields = fields.toMutableList().also { it[index * 2] = v.take(120) } },
                     label = { Text("Work or part") }, singleLine = true, modifier = Modifier.weight(1.6f),
+                    shape = RoundedCornerShape(12.dp), colors = teslaTextFieldColors(),
                 )
                 OutlinedTextField(
                     amount, { v -> fields = fields.toMutableList().also { it[index * 2 + 1] = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(12) } },
                     label = { Text("₹") }, singleLine = true, modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp), colors = teslaTextFieldColors(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
                 if (rows.size > 1) {
@@ -380,13 +371,17 @@ private fun QuoteEditor(
             }
         }
         TextButton(onClick = { fields = fields + listOf("", "") }) { Text("+ Add line") }
-        OutlinedTextField(note, { note = it.take(500) }, label = { Text("Note for the customer (optional)") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            note, { note = it.take(500) }, label = { Text("Note for the customer (optional)") },
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = teslaTextFieldColors(),
+        )
 
         val items = rows.mapNotNull { (d, a) -> if (d.isBlank() && a.isBlank()) null else d.trim() to parsePaise(a) }
         val total = items.sumOf { it.second ?: 0 }
         Text("Total ${formatRupees(total)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Button(
+        PrimaryButton(
+            sendLabel, busy = false, enabled = enabled,
             onClick = {
                 problem = when {
                     items.isEmpty() -> "Add at least one line"
@@ -396,9 +391,7 @@ private fun QuoteEditor(
                 }
                 if (problem == null) onSend(items.map { QuoteItem(it.first, it.second!!) }, note.trim())
             },
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(sendLabel) }
+        )
         if (!enabled) Text("Record an inspection video first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -420,11 +413,11 @@ private fun Plate(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun StageChip(stage: JobStage) {
+    val extra = axleExtra()
     val (container, content) = when (stage) {
-        JobStage.COMPLETED -> Color(0xFF1B873F) to Color.White
-        JobStage.CHANGES_REQUESTED -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-        JobStage.QUOTE_ACCEPTED -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        JobStage.COMPLETED, JobStage.QUOTE_ACCEPTED -> extra.successContainer to extra.success
+        JobStage.CHANGES_REQUESTED -> extra.warningContainer to extra.warning
+        else -> extra.accentContainer to extra.onAccentContainer
     }
     Text(
         stage.displayName, color = content, style = MaterialTheme.typography.labelLarge,
@@ -440,7 +433,7 @@ private fun Banner(text: String, color: Color) {
 @Composable
 fun Message(error: String? = null, notice: String? = null) {
     error?.let { Banner(it, MaterialTheme.colorScheme.errorContainer) }
-    notice?.let { Banner(it, Color(0x331B873F)) }
+    notice?.let { Banner(it, axleExtra().successContainer) }
 }
 
 @Composable

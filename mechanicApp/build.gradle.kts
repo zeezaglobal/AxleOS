@@ -19,6 +19,8 @@ kotlin {
 
 dependencies {
     implementation(project(":sharedLogic"))
+    // The Tesla design language (AxleTheme + shared components) lives in sharedUI.
+    implementation(project(":sharedUI"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.compose.runtime)
     implementation(libs.compose.foundation)

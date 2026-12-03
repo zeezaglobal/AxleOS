@@ -49,14 +49,14 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
 /**
- * Form pieces shared by the app's screens, in the Tesla register: big titles,
+ * Form pieces shared by both Android apps' screens, in the Tesla register: big titles,
  * filled dark/light fields, full-width red primary buttons, hairline cards.
  * Every color comes from [AxleTheme], so both modes stay consistent.
  */
 
 /** Filled text fields: tinted background, no visible outline, red cursor. */
 @Composable
-internal fun teslaTextFieldColors(): TextFieldColors {
+fun teslaTextFieldColors(): TextFieldColors {
     val extra = axleExtra()
     return TextFieldDefaults.colors(
         focusedContainerColor = extra.fieldBackground,
@@ -77,7 +77,7 @@ internal fun teslaTextFieldColors(): TextFieldColors {
 }
 
 @Composable
-internal fun FormPage(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+fun FormPage(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
@@ -99,7 +99,7 @@ internal fun FormPage(title: String, subtitle: String, content: @Composable Colu
 }
 
 @Composable
-internal fun TextInput(
+fun TextInput(
     label: String,
     value: String,
     onChange: (String) -> Unit,
@@ -126,11 +126,11 @@ internal fun TextInput(
 }
 
 @Composable
-internal fun EmailField(value: String, onChange: (String) -> Unit) =
+fun EmailField(value: String, onChange: (String) -> Unit) =
     TextInput("Email", value, onChange, keyboardType = KeyboardType.Email)
 
 @Composable
-internal fun PasswordField(label: String, value: String, onChange: (String) -> Unit, imeAction: ImeAction, onDone: () -> Unit) {
+fun PasswordField(label: String, value: String, onChange: (String) -> Unit, imeAction: ImeAction, onDone: () -> Unit) {
     var visible by rememberSaveable { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
@@ -150,7 +150,7 @@ internal fun PasswordField(label: String, value: String, onChange: (String) -> U
 }
 
 @Composable
-internal fun ErrorText(error: String?) {
+fun ErrorText(error: String?) {
     if (error != null) {
         Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
     }
@@ -158,10 +158,10 @@ internal fun ErrorText(error: String?) {
 
 /** The one primary action: Tesla red, full width, 56dp tall. */
 @Composable
-internal fun PrimaryButton(text: String, busy: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun PrimaryButton(text: String, busy: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        enabled = !busy,
+        enabled = enabled && !busy,
         modifier = modifier.fillMaxWidth().height(56.dp),
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
@@ -181,10 +181,10 @@ internal fun PrimaryButton(text: String, busy: Boolean, modifier: Modifier = Mod
 
 /** The secondary action: hairline-bordered, same size as the primary button. */
 @Composable
-internal fun SecondaryButton(text: String, busy: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun SecondaryButton(text: String, busy: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        enabled = !busy,
+        enabled = enabled && !busy,
         modifier = modifier.fillMaxWidth().height(56.dp),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, axleExtra().hairline),
@@ -201,9 +201,10 @@ internal fun SecondaryButton(text: String, busy: Boolean, modifier: Modifier = M
 
 /** Compact red button for inline row actions (e.g. "Review quote"). */
 @Composable
-internal fun SmallPrimaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun SmallPrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Button(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier.height(44.dp),
         shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -218,9 +219,10 @@ internal fun SmallPrimaryButton(text: String, modifier: Modifier = Modifier, onC
 
 /** Compact hairline button for inline row actions (e.g. "View"). */
 @Composable
-internal fun SmallSecondaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun SmallSecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier.height(44.dp),
         shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -236,7 +238,7 @@ internal fun SmallSecondaryButton(text: String, modifier: Modifier = Modifier, o
 
 /** The app's one card style: themed surface, 20dp corners, 1dp hairline border, no shadow. */
 @Composable
-internal fun TeslaCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun TeslaCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),
@@ -247,7 +249,7 @@ internal fun TeslaCard(modifier: Modifier = Modifier, content: @Composable () ->
 }
 
 @Composable
-internal fun InfoCard(label: String, value: String) {
+fun InfoCard(label: String, value: String) {
     TeslaCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

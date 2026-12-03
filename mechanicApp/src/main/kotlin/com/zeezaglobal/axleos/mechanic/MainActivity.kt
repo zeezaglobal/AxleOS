@@ -14,9 +14,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zeezaglobal.axleos.SERVER_PORT
@@ -31,6 +33,8 @@ import com.zeezaglobal.axleos.mechanic.ui.Loading
 import com.zeezaglobal.axleos.mechanic.ui.RecordVideo
 import com.zeezaglobal.axleos.mechanic.ui.Recordings
 import com.zeezaglobal.axleos.mechanic.ui.SignInScreen
+import com.zeezaglobal.axleos.ui.AxleTheme
+import com.zeezaglobal.axleos.ui.SplashScreen
 import java.io.File
 
 /** Same as the customer app: on a phone, `adb reverse tcp:8080 tcp:8080` makes the PC's server "localhost". */
@@ -49,6 +53,7 @@ class MainActivity : ComponentActivity() {
                 MechanicViewModel(api, MechanicSession(api, context.applicationContext), MechanicPush(context))
             }
             val state by vm.state.collectAsStateWithLifecycle()
+            var showSplash by remember { mutableStateOf(true) }
 
             // The camera app records into a file of ours; remember which across the trip (and rotation).
             var recording by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) } // job id + kind, file path
@@ -73,9 +78,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            MaterialTheme {
-                Surface {
-                    when (val screen = state.screen) {
+            AxleTheme {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    if (showSplash) {
+                        SplashScreen(logo = painterResource(R.drawable.axle_logo)) { showSplash = false }
+                    } else when (val screen = state.screen) {
                         Screen.Starting -> Loading()
                         Screen.SignIn -> SignInScreen(state.busy, state.error, vm::signIn)
                         Screen.Jobs -> JobsScreen(state, vm::open, vm::refresh, vm::logout)

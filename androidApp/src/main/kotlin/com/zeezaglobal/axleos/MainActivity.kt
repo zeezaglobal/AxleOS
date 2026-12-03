@@ -5,9 +5,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import com.zeezaglobal.axleos.push.FcmPushClient
 import com.zeezaglobal.axleos.push.PushNotifications
+import com.zeezaglobal.axleos.ui.AxleTheme
+import com.zeezaglobal.axleos.ui.SplashScreen
 
 /**
  * The phone reaches the server through "localhost" after `adb reverse tcp:8080 tcp:8080`,
@@ -25,7 +32,14 @@ class MainActivity : ComponentActivity() {
         val push = FcmPushClient(this)
         PushNotifications.createChannels(this)
         setContent {
-            App(serverUrl = SERVER_URL, tokenStore = tokenStore, push = push)
+            var showSplash by remember { mutableStateOf(true) }
+            AxleTheme {
+                if (showSplash) {
+                    SplashScreen(logo = painterResource(R.drawable.axle_logo)) { showSplash = false }
+                } else {
+                    App(serverUrl = SERVER_URL, tokenStore = tokenStore, push = push)
+                }
+            }
         }
     }
 }

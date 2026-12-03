@@ -1,0 +1,139 @@
+package com.zeezaglobal.axleos.customerapp
+
+import com.zeezaglobal.axleos.api.CustomerProfile
+import com.zeezaglobal.axleos.api.CustomerTokenResponse
+import com.zeezaglobal.axleos.api.MyVehicleDto
+import com.zeezaglobal.axleos.api.RequestCodeRequest
+import com.zeezaglobal.axleos.api.VerifyCodeRequest
+import com.zeezaglobal.axleos.auth.CustomerPrincipal
+import com.zeezaglobal.axleos.auth.TokenService
+import com.zeezaglobal.axleos.branches.BranchRepository
+import com.zeezaglobal.axleos.customers.CustomerRepository
+import com.zeezaglobal.axleos.db.AppDatabase
+import com.zeezaglobal.axleos.plugins.TooManyRequests
+import com.zeezaglobal.axleos.plugins.Unauthorized
+import com.zeezaglobal.axleos.plugins.Validation
+import com.zeezaglobal.axleos.vehicles.VehicleRepository
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+/**
+ * Customer app sign-in: the customer proves they own a phone number with a one-time SMS code,
+ * then sees the vehicles every workshop has recorded under that number. Nothing else.
+ */
+class CustomerAppService(
+    private val db: AppDatabase,
+    private val tokens: TokenService,
+    private val codes: PhoneCodeRepository,
+    private val sessions: CustomerRefreshTokenRepository,
+    private val customers: CustomerRepository,
+    private val vehicles: VehicleRepository,
+    private val branches: BranchRepository,
+    private val sms: SmsSender,
+    private val countryCode: String,
+) {
+    private val random = SecureRandom()
+
+    /** Sends a code whether or not any workshop has this number, so it can't be used to look people up. */
+    suspend fun requestCode(request: RequestCodeRequest) {
+        val phone = phone(request.phone)
+        val code = (0 until CODE_LENGTH).joinToString("") { random.nextInt(10).toString() }
+        val now = System.currentTimeMillis()
+        val sent = db.query {
+            val last = codes.find(phone)
+            if (last != null && now - last.sentAt < RESEND_AFTER_MS) {
+                false
+            } else {
+                codes.replace(phone, hashCode(phone, code), expiresAt = now + CODE_TTL_MS, sentAt = now)
+                true
+            }
+        }
+        if (!sent) throw TooManyRequests("Wait ${RESEND_AFTER_MS / 1000} seconds before asking for another code")
+        sms.send(phone, "Your AxleOS code is $code. It expires in ${CODE_TTL_MS / 60_000} minutes. Don't share it.")
+    }
+
+    suspend fun verify(request: VerifyCodeRequest): CustomerTokenResponse {
+        val phone = phone(request.phone)
+        val code = request.code.trim()
+        val now = System.currentTimeMillis()
+        // Returns null instead of throwing, so a failed attempt is still saved (a throw would roll it back).
+        return db.query {
+            val record = codes.find(phone) ?: return@query null
+            if (record.expiresAt < now || record.attempts >= MAX_ATTEMPTS) {
+                codes.delete(phone)
+                return@query null
+            }
+            val matches = MessageDigest.isEqual(record.codeHash.toByteArray(), hashCode(phone, code).toByteArray())
+            if (!matches) {
+                // After too many wrong guesses the code stops working and a new one is needed.
+                if (record.attempts + 1 >= MAX_ATTEMPTS) codes.delete(phone) else codes.recordFailedAttempt(phone, record.attempts + 1)
+                return@query null
+            }
+            codes.delete(phone)
+            issueTokens(phone)
+        } ?: throw Unauthorized("That code is wrong or has expired")
+    }
+
+    /** Swaps a refresh token for a new pair. Reusing an old one ends all of that phone's sessions. */
+    suspend fun refresh(refreshToken: String): CustomerTokenResponse = db.query {
+        val record = sessions.findByHash(tokens.hashRefreshToken(refreshToken)) ?: return@query null
+        if (record.revoked) {
+            sessions.revokeAllForPhone(record.phone)
+            return@query null
+        }
+        if (record.expiresAt < System.currentTimeMillis()) return@query null
+        sessions.revoke(record.id)
+        issueTokens(record.phone)
+    } ?: throw Unauthorized("Invalid or expired refresh token")
+
+    suspend fun logout(refreshToken: String) = db.query {
+        sessions.findByHash(tokens.hashRefreshToken(refreshToken))?.let { sessions.revoke(it.id) }
+    }
+
+    suspend fun profile(customer: CustomerPrincipal): CustomerProfile = db.query { profileFor(customer.phone) }
+
+    suspend fun vehicles(customer: CustomerPrincipal): List<MyVehicleDto> = db.query {
+        val records = customers.listByPhone(customer.phone)
+        val workshopNames = branches.listByIds(records.map { it.branchId }.toSet()).associate { it.id to it.name }
+        vehicles.listForCustomers(records.map { it.id }).map {
+            MyVehicleDto(
+                id = it.id,
+                registrationNumber = it.registrationNumber,
+                make = it.make,
+                model = it.model,
+                year = it.year,
+                color = it.color,
+                workshopName = workshopNames[it.branchId] ?: "",
+            )
+        }
+    }
+
+    private fun profileFor(phone: String): CustomerProfile {
+        val records = customers.listByPhone(phone) // newest first
+        val workshops = branches.listByIds(records.map { it.branchId }.toSet()).map { it.name }
+        return CustomerProfile(phone = phone, name = records.firstOrNull()?.name ?: "", workshops = workshops)
+    }
+
+    /** Call inside a transaction. */
+    private fun issueTokens(phone: String): CustomerTokenResponse {
+        val refreshToken = tokens.newRefreshToken()
+        sessions.create(phone, tokens.hashRefreshToken(refreshToken), System.currentTimeMillis() + tokens.refreshTokenTtlMillis)
+        return CustomerTokenResponse(
+            accessToken = tokens.createCustomerAccessToken(phone),
+            refreshToken = refreshToken,
+            expiresIn = tokens.accessTokenTtlSeconds,
+            profile = profileFor(phone),
+        )
+    }
+
+    private fun phone(raw: String): String = Validation.normalizePhone(raw, countryCode).also(Validation::phone)
+
+    private fun hashCode(phone: String, code: String) = tokens.hmac("sms-code:$phone:$code")
+
+    companion object {
+        const val CODE_LENGTH = 6
+        const val CODE_TTL_MS = 5 * 60_000L
+        const val RESEND_AFTER_MS = 30_000L
+        const val MAX_ATTEMPTS = 5
+    }
+}

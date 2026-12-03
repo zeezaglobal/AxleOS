@@ -2,6 +2,22 @@
 
 This is a Kotlin Multiplatform project targeting Android, iOS, Web and a Ktor server.
 
+| App | Who uses it | Sign-in |
+|---|---|---|
+| Android and iOS ([sharedUI](./sharedUI/src/commonMain/kotlin)) | Customers: see their own vehicles | Mobile number + SMS code |
+| Web ([webApp](./webApp/src)) | Workshop staff: a different dashboard per role | Email + password |
+
+Web dashboards by role ([webApp/src/dashboards](./webApp/src/dashboards)):
+
+| Role | Dashboard |
+|---|---|
+| Super Admin | Platform: every workshop with its numbers; add workshops and their owners; all users |
+| Branch Owner | Business: growth across their branches, per-branch breakdown, team, customers, vehicles |
+| Branch Manager | Today: today's and this week's work at their branch, team by role, walk-ins |
+| Front Desk | Reception: one search for mobile, name or plate; one-step walk-in check-in |
+| Mechanic | Workshop floor: vehicle lookup by number plate (read-only) |
+| Staff | Lookup: customers and vehicles (read-only) |
+
 * [/server](./server/src/main/kotlin) is a Ktor server (Netty, port 8080). It depends on
   [sharedLogic](./sharedLogic), which has a JVM target for it.
 
@@ -39,7 +55,45 @@ Use the run configurations provided by the run widget in your IDE's toolbar. You
      npm run start
      ```
   3. Open http://localhost:5173
-- iOS app: open the [/iosApp](./iosApp) directory in Xcode and run it from there.
+- iOS app (needs a Mac): open the [/iosApp](./iosApp) directory in Xcode and run it. Xcode builds the
+  `SharedUI` framework from Gradle. The Simulator reaches the server at `localhost`; for a real iPhone, set
+  `SERVER_URL` in [MainViewController.kt](./sharedUI/src/iosMain/kotlin/com/zeezaglobal/axleos/MainViewController.kt)
+  to your Mac's Wi-Fi address.
+- Android app on a phone: run `adb reverse tcp:8080 tcp:8080` so the phone reaches the server at `localhost`.
+- Customer sign-in codes: until an SMS provider is plugged in (`SmsSender` in the server), codes are
+  written to the server log instead of being texted.
+
+### Authentication and roles
+
+The server uses JWT access tokens (15 minutes) and refresh tokens (30 days, single use).
+Roles, permissions and request/response models are in
+[sharedLogic](./sharedLogic/src/commonMain/kotlin/com/zeezaglobal/axleos) so the apps can use them too.
+
+| Role | Can manage | Branches |
+|---|---|---|
+| Super Admin | everyone, all branches; creates branches | none (global) |
+| Branch Owner | managers, staff, mechanics, front desk; edits own branches | one or more |
+| Branch Manager | staff, mechanics, front desk | exactly one |
+| Staff, Mechanic, Front Desk | nobody | exactly one |
+
+Customers and vehicles belong to a branch. Owners, managers and front desk can add them;
+staff and mechanics can only look them up.
+
+On first start, with no users in the database, the server creates a super admin.
+Set these environment variables for anything beyond local development:
+
+| Variable | Default |
+|---|---|
+| `JWT_SECRET` | random per start (tokens stop working after a restart) |
+| `DB_URL`, `DB_USER`, `DB_PASSWORD` | H2 file database in `server/data/` |
+| `SUPERADMIN_EMAIL` | `admin@axleos.local` |
+| `SUPERADMIN_PASSWORD` | generated and printed in the log once |
+
+Endpoints: `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/change-password`,
+`GET /auth/me`, `/users` (GET, POST, `GET/PATCH /users/{id}`, `POST /users/{id}/reset-password`),
+`/branches` (GET, POST, `GET/PATCH /branches/{id}`), `/customers` (GET `?branchId=`, POST,
+`GET /customers/{id}`) and `/vehicles` (GET `?branchId=` or `?customerId=`, POST, `GET /vehicles/{id}`).
+All except register, login, refresh and logout need `Authorization: Bearer <accessToken>`.
 
 ### Running tests
 

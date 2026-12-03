@@ -1,0 +1,23 @@
+package com.zeezaglobal.axleos.auth
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Individual actions the server checks. Roles map to sets of these in [Role.permissions].
+ * Add new permissions here as features (job cards, invoices, ...) are built, then grant
+ * them to roles in [Role.permissions].
+ */
+@Serializable
+enum class Permission {
+    BRANCH_CREATE,
+    BRANCH_READ,
+    BRANCH_UPDATE,
+    USER_READ,
+    USER_CREATE,
+    USER_UPDATE,
+    USER_RESET_PASSWORD,
+    CUSTOMER_READ,
+    CUSTOMER_CREATE,
+    VEHICLE_READ,
+    VEHICLE_CREATE,
+}

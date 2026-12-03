@@ -1,0 +1,187 @@
+package com.zeezaglobal.axleos.api
+
+import com.zeezaglobal.axleos.auth.Permission
+import com.zeezaglobal.axleos.auth.Role
+import kotlinx.serialization.Serializable
+
+// ---- Auth ----
+
+@Serializable
+data class LoginRequest(val email: String, val password: String)
+
+/**
+ * Signs up a new workshop: creates its first branch and a Branch Owner account.
+ * Other roles are added later by the owner or manager, not through sign-up.
+ */
+@Serializable
+data class RegisterRequest(
+    val name: String,
+    val email: String,
+    val password: String,
+    val branchName: String,
+    val branchAddress: String = "",
+)
+
+@Serializable
+data class RefreshRequest(val refreshToken: String)
+
+@Serializable
+data class LogoutRequest(val refreshToken: String)
+
+@Serializable
+data class ChangePasswordRequest(val currentPassword: String, val newPassword: String)
+
+@Serializable
+data class TokenResponse(
+    val accessToken: String,
+    val refreshToken: String,
+    /** Seconds until [accessToken] expires. */
+    val expiresIn: Long,
+    val tokenType: String = "Bearer",
+    val user: UserDto,
+)
+
+// ---- Users ----
+
+@Serializable
+data class UserDto(
+    val id: String,
+    val email: String,
+    val name: String,
+    val role: Role,
+    val branchIds: List<String>,
+    val active: Boolean,
+    val permissions: Set<Permission> = role.permissions,
+)
+
+@Serializable
+data class CreateUserRequest(
+    val email: String,
+    val name: String,
+    val password: String,
+    val role: Role,
+    val branchIds: List<String> = emptyList(),
+)
+
+/** Only the fields that are set are changed. */
+@Serializable
+data class UpdateUserRequest(
+    val name: String? = null,
+    val role: Role? = null,
+    val branchIds: List<String>? = null,
+    val active: Boolean? = null,
+)
+
+@Serializable
+data class ResetPasswordRequest(val newPassword: String)
+
+// ---- Branches ----
+
+@Serializable
+data class BranchDto(
+    val id: String,
+    val name: String,
+    val address: String,
+)
+
+@Serializable
+data class CreateBranchRequest(val name: String, val address: String = "")
+
+@Serializable
+data class UpdateBranchRequest(val name: String? = null, val address: String? = null)
+
+// ---- Customers ----
+
+/** A workshop customer. Customers belong to one branch. */
+@Serializable
+data class CustomerDto(
+    val id: String,
+    val branchId: String,
+    val name: String,
+    val phone: String,
+    val email: String,
+    val vehicleCount: Int = 0,
+    val createdAt: Long,
+)
+
+@Serializable
+data class CreateCustomerRequest(
+    val branchId: String,
+    val name: String,
+    val phone: String,
+    val email: String = "",
+)
+
+// ---- Vehicles ----
+
+/** A customer's vehicle. It belongs to the same branch as its customer. */
+@Serializable
+data class VehicleDto(
+    val id: String,
+    val branchId: String,
+    val customerId: String,
+    val customerName: String,
+    val customerPhone: String,
+    /** Number plate, stored in capitals without spaces or dashes, e.g. "KL07AB1234". */
+    val registrationNumber: String,
+    val make: String,
+    val model: String,
+    val year: Int? = null,
+    val color: String = "",
+    val createdAt: Long,
+)
+
+@Serializable
+data class CreateVehicleRequest(
+    val customerId: String,
+    val registrationNumber: String,
+    val make: String,
+    val model: String,
+    val year: Int? = null,
+    val color: String = "",
+)
+
+// ---- Customer app (phone + SMS code) ----
+
+/** Sends a one-time code to this phone. Always succeeds, so it doesn't reveal who is a customer. */
+@Serializable
+data class RequestCodeRequest(val phone: String)
+
+@Serializable
+data class VerifyCodeRequest(val phone: String, val code: String)
+
+/** The signed-in customer. Their identity is their verified phone number. */
+@Serializable
+data class CustomerProfile(
+    val phone: String,
+    /** From the workshop's records; empty if no workshop has added this number yet. */
+    val name: String,
+    /** Workshops that have this customer on record. */
+    val workshops: List<String>,
+)
+
+@Serializable
+data class CustomerTokenResponse(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresIn: Long,
+    val tokenType: String = "Bearer",
+    val profile: CustomerProfile,
+)
+
+/** One of the customer's own vehicles, as a workshop recorded it. */
+@Serializable
+data class MyVehicleDto(
+    val id: String,
+    val registrationNumber: String,
+    val make: String,
+    val model: String,
+    val year: Int? = null,
+    val color: String = "",
+    val workshopName: String,
+)
+
+// ---- Errors ----
+
+@Serializable
+data class ErrorResponse(val error: String, val message: String)

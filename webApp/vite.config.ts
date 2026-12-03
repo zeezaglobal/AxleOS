@@ -9,5 +9,15 @@ export default defineConfig({
     emptyOutDir: true,
   },
   // 8080 is the Ktor server (SERVER_PORT in sharedLogic), so the web dev server uses 5173.
-  server: { port: 5173, strictPort: true },
+  // Calls to /api/... go to the server, so the browser sees one origin and no CORS is needed.
+  server: {
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8080',
+        rewrite: (path) => path.replace(/^\/api/, ''),
+      },
+    },
+  },
 });

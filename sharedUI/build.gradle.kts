@@ -9,7 +9,7 @@ plugins {
 
 kotlin {
     android {
-        namespace = "com.zeezaglobal.multiplatform.sharedUI"
+        namespace = "com.zeezaglobal.axleos.sharedUI"
         compileSdk {
             version = release(libs.versions.android.compileSdk.get().toInt()) {
                 minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()

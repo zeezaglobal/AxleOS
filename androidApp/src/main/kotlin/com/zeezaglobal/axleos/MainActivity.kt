@@ -1,4 +1,4 @@
-package com.zeezaglobal.multiplatform
+package com.zeezaglobal.axleos
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity

@@ -1,4 +1,4 @@
-package com.zeezaglobal.multiplatform
+package com.zeezaglobal.axleos
 
 interface Platform {
     val name: String

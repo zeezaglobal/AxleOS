@@ -1,4 +1,4 @@
-rootProject.name = "Multiplatform"
+rootProject.name = "AxleOS"
 
 pluginManagement {
     repositories {

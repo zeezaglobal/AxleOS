@@ -1,9 +1,9 @@
-package com.zeezaglobal.multiplatform
+package com.zeezaglobal.axleos
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class SharedLogicAndroidHostTest {
+class SharedLogicWebTest {
 
     @Test
     fun example() {

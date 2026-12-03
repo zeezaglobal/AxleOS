@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXFileReference section */
-		7A8DE57D25FECA150AC808D9 /* Multiplatform.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Multiplatform.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7A8DE57D25FECA150AC808D9 /* AxleOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AxleOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -59,7 +59,7 @@
 		FD11B4EED351A535E735964F /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				7A8DE57D25FECA150AC808D9 /* Multiplatform.app */,
+				7A8DE57D25FECA150AC808D9 /* AxleOS.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -87,7 +87,7 @@
 			packageProductDependencies = (
 			);
 			productName = iosApp;
-			productReference = 7A8DE57D25FECA150AC808D9 /* Multiplatform.app */;
+			productReference = 7A8DE57D25FECA150AC808D9 /* AxleOS.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */

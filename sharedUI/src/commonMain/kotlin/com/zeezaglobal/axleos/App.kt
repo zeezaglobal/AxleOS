@@ -1,4 +1,4 @@
-package com.zeezaglobal.multiplatform
+package com.zeezaglobal.axleos
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
@@ -16,8 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import org.jetbrains.compose.resources.painterResource
 
-import multiplatform.sharedui.generated.resources.Res
-import multiplatform.sharedui.generated.resources.compose_multiplatform
+import axleos.sharedui.generated.resources.Res
+import axleos.sharedui.generated.resources.compose_multiplatform
 
 @Composable
 @Preview

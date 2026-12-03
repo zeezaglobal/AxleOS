@@ -20,7 +20,7 @@ dependencies {
 }
 
 android {
-    namespace = "com.zeezaglobal.multiplatform"
+    namespace = "com.zeezaglobal.axleos"
     compileSdk {
         version = release(libs.versions.android.compileSdk.get().toInt()) {
             minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
@@ -28,7 +28,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.zeezaglobal.multiplatform"
+        applicationId = "com.zeezaglobal.axleos"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1

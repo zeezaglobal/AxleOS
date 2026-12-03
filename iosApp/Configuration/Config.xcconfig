@@ -1,7 +1,7 @@
 TEAM_ID=
 
-PRODUCT_NAME=Multiplatform
-PRODUCT_BUNDLE_IDENTIFIER=com.zeezaglobal.multiplatform.Multiplatform$(TEAM_ID)
+PRODUCT_NAME=AxleOS
+PRODUCT_BUNDLE_IDENTIFIER=com.zeezaglobal.axleos.AxleOS$(TEAM_ID)
 
 CURRENT_PROJECT_VERSION=1
 MARKETING_VERSION=1.0

@@ -4,11 +4,11 @@ plugins {
     application
 }
 
-group = "com.zeezaglobal.multiplatform"
+group = "com.zeezaglobal.axleos"
 version = "1.0.0"
 
 application {
-    mainClass.set("com.zeezaglobal.multiplatform.ApplicationKt")
+    mainClass.set("com.zeezaglobal.axleos.ApplicationKt")
 
     val isDevelopment: Boolean = project.ext.has("development")
     applicationDefaultJvmArgs = listOf("-Dio.ktor.development=$isDevelopment")

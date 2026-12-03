@@ -1,4 +1,4 @@
-package com.zeezaglobal.multiplatform
+package com.zeezaglobal.axleos
 
 import io.ktor.client.request.*
 import io.ktor.client.statement.*

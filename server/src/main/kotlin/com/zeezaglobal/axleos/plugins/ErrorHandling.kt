@@ -19,6 +19,7 @@ class Forbidden(message: String = "You don't have permission to do this") :
     ApiException(HttpStatusCode.Forbidden, "forbidden", message)
 class NotFound(message: String = "Not found") : ApiException(HttpStatusCode.NotFound, "not_found", message)
 class Conflict(message: String) : ApiException(HttpStatusCode.Conflict, "conflict", message)
+class PayloadTooLarge(message: String) : ApiException(HttpStatusCode.PayloadTooLarge, "payload_too_large", message)
 class TooManyRequests(message: String) : ApiException(HttpStatusCode.TooManyRequests, "too_many_requests", message)
 
 fun Application.configureErrorHandling() {

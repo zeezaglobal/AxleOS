@@ -129,7 +129,15 @@ data class VehicleDto(
     val year: Int? = null,
     val color: String = "",
     val createdAt: Long,
+    val status: VehicleStatus = VehicleStatus.CHECKED_IN,
+    /** Optional note from staff with the last status change, e.g. "Brake pads replaced". */
+    val statusNote: String = "",
+    val statusUpdatedAt: Long = 0,
 )
+
+/** Moves a vehicle to [status] and notifies its owner. */
+@Serializable
+data class UpdateVehicleStatusRequest(val status: VehicleStatus, val note: String = "")
 
 @Serializable
 data class CreateVehicleRequest(
@@ -179,7 +187,44 @@ data class MyVehicleDto(
     val year: Int? = null,
     val color: String = "",
     val workshopName: String,
+    val status: VehicleStatus = VehicleStatus.CHECKED_IN,
+    val statusNote: String = "",
+    val statusUpdatedAt: Long = 0,
 )
+
+// ---- Push notifications ----
+
+/** The app's Firebase Cloud Messaging token for this device. */
+@Serializable
+data class RegisterDeviceRequest(val token: String, val platform: DevicePlatform)
+
+@Serializable
+data class UnregisterDeviceRequest(val token: String)
+
+@Serializable
+enum class DevicePlatform { ANDROID, IOS }
+
+@Serializable
+enum class NotificationKind { VEHICLE_STATUS, ANNOUNCEMENT, SERVICE_JOB }
+
+/** A notification in the customer's in-app inbox; the same text is pushed to their phone. */
+@Serializable
+data class CustomerNotificationDto(
+    val id: String,
+    val kind: NotificationKind,
+    val title: String,
+    val body: String,
+    val vehicleId: String? = null,
+    val createdAt: Long,
+    val read: Boolean,
+)
+
+/** Sends a message to every customer of a branch, or of all the sender's branches if [branchId] is null. */
+@Serializable
+data class SendAnnouncementRequest(val title: String, val body: String, val branchId: String? = null)
+
+@Serializable
+data class AnnouncementResult(val customers: Int, val devices: Int)
 
 // ---- Errors ----
 

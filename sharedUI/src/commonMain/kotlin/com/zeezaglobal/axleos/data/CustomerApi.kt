@@ -1,12 +1,17 @@
 package com.zeezaglobal.axleos.data
 
+import com.zeezaglobal.axleos.api.CustomerJobView
+import com.zeezaglobal.axleos.api.CustomerNotificationDto
 import com.zeezaglobal.axleos.api.CustomerProfile
 import com.zeezaglobal.axleos.api.CustomerTokenResponse
 import com.zeezaglobal.axleos.api.ErrorResponse
 import com.zeezaglobal.axleos.api.LogoutRequest
 import com.zeezaglobal.axleos.api.MyVehicleDto
+import com.zeezaglobal.axleos.api.QuoteResponseRequest
 import com.zeezaglobal.axleos.api.RefreshRequest
+import com.zeezaglobal.axleos.api.RegisterDeviceRequest
 import com.zeezaglobal.axleos.api.RequestCodeRequest
+import com.zeezaglobal.axleos.api.UnregisterDeviceRequest
 import com.zeezaglobal.axleos.api.VerifyCodeRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -69,13 +74,33 @@ class CustomerApi(private val baseUrl: String) {
 
     suspend fun vehicles(accessToken: String): List<MyVehicleDto> = get("/customer/vehicles", accessToken)
 
+    suspend fun registerDevice(accessToken: String, request: RegisterDeviceRequest) {
+        post("/customer/devices", request, accessToken).bodyOrThrow<Unit>()
+    }
+
+    suspend fun unregisterDevice(accessToken: String, token: String) {
+        post("/customer/devices/remove", UnregisterDeviceRequest(token), accessToken).bodyOrThrow<Unit>()
+    }
+
+    suspend fun jobs(accessToken: String): List<CustomerJobView> = get("/customer/jobs", accessToken)
+
+    suspend fun respondToQuote(accessToken: String, jobId: String, request: QuoteResponseRequest): CustomerJobView =
+        post("/customer/jobs/$jobId/quote", request, accessToken).bodyOrThrow()
+
+    suspend fun notifications(accessToken: String): List<CustomerNotificationDto> = get("/customer/notifications", accessToken)
+
+    suspend fun markNotificationsRead(accessToken: String) {
+        client.post("$baseUrl/customer/notifications/read") { bearerAuth(accessToken) }.bodyOrThrow<Unit>()
+    }
+
     fun close() = client.close()
 
     private suspend inline fun <reified T> get(path: String, accessToken: String): T =
         client.get("$baseUrl$path") { bearerAuth(accessToken) }.bodyOrThrow()
 
-    private suspend inline fun <reified T> post(path: String, body: T): HttpResponse =
+    private suspend inline fun <reified T> post(path: String, body: T, accessToken: String? = null): HttpResponse =
         client.post("$baseUrl$path") {
+            accessToken?.let { bearerAuth(it) }
             contentType(ContentType.Application.Json)
             setBody(body)
         }

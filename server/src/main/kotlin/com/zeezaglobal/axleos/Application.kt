@@ -20,6 +20,15 @@ import com.zeezaglobal.axleos.customers.CustomerRepository
 import com.zeezaglobal.axleos.customers.CustomerService
 import com.zeezaglobal.axleos.customers.customerRoutes
 import com.zeezaglobal.axleos.db.AppDatabase
+import com.zeezaglobal.axleos.jobs.JobRepository
+import com.zeezaglobal.axleos.jobs.JobService
+import com.zeezaglobal.axleos.jobs.VideoStore
+import com.zeezaglobal.axleos.jobs.jobRoutes
+import com.zeezaglobal.axleos.notifications.FcmPushSender
+import com.zeezaglobal.axleos.notifications.LogPushSender
+import com.zeezaglobal.axleos.notifications.NotificationService
+import com.zeezaglobal.axleos.notifications.PushSender
+import com.zeezaglobal.axleos.notifications.notificationRoutes
 import com.zeezaglobal.axleos.plugins.configureErrorHandling
 import com.zeezaglobal.axleos.users.SuperAdminSeeder
 import com.zeezaglobal.axleos.users.UserRepository
@@ -34,6 +43,7 @@ import io.ktor.server.application.install
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -50,8 +60,15 @@ val AppJson = Json {
     explicitNulls = false
 }
 
-/** @param sms how sign-in codes reach customers; the default only logs them. */
-fun Application.module(config: AppConfig = AppConfig.fromEnv(), sms: SmsSender = LogSmsSender()) {
+/**
+ * @param sms how sign-in codes reach customers; the default only logs them.
+ * @param push how notifications reach the customer app; Firebase when FIREBASE_CREDENTIALS is set, else only logged.
+ */
+fun Application.module(
+    config: AppConfig = AppConfig.fromEnv(),
+    sms: SmsSender = LogSmsSender(),
+    push: PushSender = config.firebaseCredentialsPath?.let(::FcmPushSender) ?: LogPushSender(),
+) {
     val db = AppDatabase(config.database)
     val users = UserRepository()
     val branches = BranchRepository()
@@ -62,6 +79,8 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv(), sms: SmsSender =
     SuperAdminSeeder(db, users, hasher).seedIfEmpty(config.bootstrapAdmin)
 
     install(ContentNegotiation) { json(AppJson) }
+    // Video players fetch videos in ranges (iPhones won't play them otherwise).
+    install(PartialContent)
     configureErrorHandling()
     configureSecurity(tokens, db, users, config.loginAttemptsPerMinute)
 
@@ -71,10 +90,16 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv(), sms: SmsSender =
     val customerRepository = CustomerRepository()
     val vehicleRepository = VehicleRepository()
     val customerService = CustomerService(db, customerRepository, branches, config.defaultCountryCode)
-    val vehicleService = VehicleService(db, vehicleRepository, customerService)
+    val notificationService = NotificationService(db, push, customerRepository, branches)
+    val vehicleService = VehicleService(db, vehicleRepository, customerService, customerRepository, branches, notificationService)
     val customerAppService = CustomerAppService(
         db, tokens, PhoneCodeRepository(), CustomerRefreshTokenRepository(),
         customerRepository, vehicleRepository, branches, sms, config.defaultCountryCode,
+    )
+
+    val jobService = JobService(
+        db, JobRepository(), vehicleRepository, customerRepository, users, branches,
+        VideoStore(config.mediaDir, config.maxVideoBytes), notificationService, customerAppService, sms, config.publicWebUrl,
     )
 
     routing {
@@ -87,5 +112,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv(), sms: SmsSender =
         customerRoutes(customerService)
         vehicleRoutes(vehicleService)
         customerAppRoutes(customerAppService)
+        notificationRoutes(notificationService)
+        jobRoutes(jobService)
     }
 }

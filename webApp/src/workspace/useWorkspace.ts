@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, Branch, Customer, errorMessage, Permission, roleRank, SessionExpiredError, User, Vehicle } from '../api.ts';
+import { api, Branch, Customer, errorMessage, Job, MechanicOption, Permission, roleRank, SessionExpiredError, User, Vehicle } from '../api.ts';
 
 /**
  * Everything a dashboard shows: the user's branches, and the team, customers and vehicles of the
@@ -19,6 +19,12 @@ export interface Workspace {
   members: User[];
   customers: Customer[];
   vehicles: Vehicle[];
+  /** Service jobs, most recently changed first. */
+  jobs: Job[];
+  /** The vehicle's current job (open, or the last one). */
+  jobFor: (vehicleId: string) => Job | undefined;
+  /** Mechanics this user can assign (only loaded with JOB_ASSIGN). */
+  mechanics: MechanicOption[];
   ready: boolean;
   loading: boolean;
   error: string | null;
@@ -37,6 +43,8 @@ export function useWorkspace(user: User, onSessionExpired: () => void, options: 
   const [members, setMembers] = useState<User[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [mechanics, setMechanics] = useState<MechanicOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -61,15 +69,19 @@ export function useWorkspace(user: User, onSessionExpired: () => void, options: 
     setLoading(true);
     setError(null);
     try {
-      const [m, c, v] = await Promise.all([
+      const [m, c, v, j, mech] = await Promise.all([
         can('USER_READ') ? api.members(scope) : Promise.resolve([] as User[]),
         can('CUSTOMER_READ') ? api.customers(scope) : Promise.resolve([] as Customer[]),
         can('VEHICLE_READ') ? api.vehicles(scope) : Promise.resolve([] as Vehicle[]),
+        can('VEHICLE_READ') ? api.jobs(scope) : Promise.resolve([] as Job[]),
+        can('JOB_ASSIGN') ? api.mechanics(scope) : Promise.resolve([] as MechanicOption[]),
       ]);
       m.sort((a, b) => roleRank(a.role) - roleRank(b.role) || a.name.localeCompare(b.name));
       setMembers(m);
       setCustomers(c);
       setVehicles(v);
+      setJobs(j);
+      setMechanics(mech);
     } catch (e) {
       setError(handle(e));
     } finally {
@@ -88,6 +100,15 @@ export function useWorkspace(user: User, onSessionExpired: () => void, options: 
   }, [notice]);
 
   const names = useMemo(() => new Map(branches.map((b) => [b.id, b.name])), [branches]);
+  // Jobs come newest-changed first; an open job wins over finished ones.
+  const jobsByVehicle = useMemo(() => {
+    const map = new Map<string, Job>();
+    for (const job of jobs) {
+      const current = map.get(job.vehicleId);
+      if (!current || (current.stage === 'COMPLETED' && job.stage !== 'COMPLETED')) map.set(job.vehicleId, job);
+    }
+    return map;
+  }, [jobs]);
 
   return {
     user,
@@ -100,6 +121,9 @@ export function useWorkspace(user: User, onSessionExpired: () => void, options: 
     members,
     customers,
     vehicles,
+    jobs,
+    jobFor: (vehicleId) => jobsByVehicle.get(vehicleId),
+    mechanics,
     ready,
     loading,
     error,

@@ -28,6 +28,7 @@ dependencyResolutionManagement {
 }
 
 include(":androidApp")
+include(":mechanicApp")
 include(":sharedLogic")
 include(":sharedUI")
 include(":server")

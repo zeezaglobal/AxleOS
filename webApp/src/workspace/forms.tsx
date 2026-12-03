@@ -1,5 +1,8 @@
 import { FormEvent, ReactNode, useState } from 'react';
-import { api, assignableRoles, Branch, Customer, Role, ROLE_DESCRIPTIONS, ROLE_NAMES } from '../api.ts';
+import {
+  api, assignableRoles, Branch, Customer, JOB_STAGE_LABELS, Role, ROLE_DESCRIPTIONS, ROLE_NAMES, statusLabel, Vehicle, VEHICLE_STATUSES,
+  VehicleStatus,
+} from '../api.ts';
 import { ErrorText, Field, Modal, SubmitButton } from '../components/ui.tsx';
 import { Workspace } from './useWorkspace.ts';
 
@@ -8,7 +11,8 @@ export type FormKind =
   | { kind: 'customer' }
   | { kind: 'vehicle'; customerId?: string }
   | { kind: 'walkin' }
-  | { kind: 'workshop' };
+  | { kind: 'workshop' }
+  | { kind: 'announcement' };
 
 /** Where to go after saving, so the dashboard can show the new record. */
 export type SavedTo = 'team' | 'customers' | 'vehicles' | 'workshops';
@@ -43,7 +47,152 @@ export function FormHost(props: { ws: Workspace; form: FormKind | null; setForm:
       return <WalkIn ws={ws} onClose={close} onSaved={(plate, owner) => done(`Checked in ${plate} for ${owner}`, 'vehicles')} />;
     case 'workshop':
       return <AddWorkshop ws={ws} onClose={close} onSaved={(b) => done(`Added workshop ${b.name}`, 'workshops')} />;
+    case 'announcement':
+      return <SendAnnouncement ws={ws} onClose={close} onSent={(message) => { ws.notify(message); close(); }} />;
   }
+}
+
+// ---- Vehicle status and announcements (pushed to the customer app) ----
+
+/** Moves a vehicle along; the server pushes the change to the owner's phone. */
+export function UpdateStatus({ ws, vehicle, onClose }: { ws: Workspace; vehicle: Vehicle; onClose: () => void }) {
+  const [status, setStatus] = useState<VehicleStatus>(nextStatus(vehicle.status));
+  const [note, setNote] = useState('');
+  const save = useSave(ws.handle);
+  const option = VEHICLE_STATUSES.find((s) => s.id === status)!;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    void save.run(async () => {
+      await api.updateVehicleStatus(vehicle.id, status, note.trim());
+      ws.notify(`${vehicle.registrationNumber} is now "${option.label}". ${vehicle.customerName} has been notified.`);
+      onClose();
+      void ws.reload();
+    });
+  }
+
+  return (
+    <Modal title={`Update ${vehicle.registrationNumber}`} subtitle={`${vehicle.make} ${vehicle.model} · ${vehicle.customerName} · now ${statusLabel(vehicle.status)}`}
+      onClose={onClose} busy={save.busy}>
+      <form className="form" onSubmit={submit}>
+        <fieldset className="roles">
+          <legend>New status</legend>
+          {VEHICLE_STATUSES.map((s) => (
+            <label key={s.id} className={'role' + (status === s.id ? ' selected' : '')}>
+              <input type="radio" name="status" checked={status === s.id} onChange={() => setStatus(s.id)} />
+              <span><strong>{s.label}</strong>{s.id === vehicle.status && <span className="muted small"> (current)</span>}</span>
+            </label>
+          ))}
+        </fieldset>
+        <Field label="Note for the customer (optional)" value={note} onChange={(v) => setNote(v.slice(0, 300))}
+          hint="e.g. Brake pads replaced. Pay at the counter." />
+        <p className="muted small">The customer gets: “{option.customerMessage}{note.trim() ? ` Note: ${note.trim()}` : ''}”</p>
+        <ErrorText error={save.error} />
+        <Actions busy={save.busy} onClose={onClose} label="Update and notify" />
+      </form>
+    </Modal>
+  );
+}
+
+/** Puts a mechanic on the vehicle. They get a push and record an introduction for the customer. */
+export function AssignMechanic({ ws, vehicle, onClose }: { ws: Workspace; vehicle: Vehicle; onClose: () => void }) {
+  const job = ws.jobFor(vehicle.id);
+  const open = job && job.stage !== 'COMPLETED' ? job : undefined;
+  const choices = ws.mechanics.filter((m) => m.branchIds.includes(vehicle.branchId));
+  const [mechanicId, setMechanicId] = useState(open?.mechanicId ?? choices[0]?.id ?? '');
+  const save = useSave(ws.handle);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!mechanicId) {
+      save.setError('Pick a mechanic');
+      return;
+    }
+    void save.run(async () => {
+      const result = await api.assignMechanic(vehicle.id, mechanicId);
+      ws.notify(`${result.mechanicName} is on ${vehicle.registrationNumber}. They'll send ${vehicle.customerName} an introduction video.`);
+      onClose();
+      void ws.reload();
+    });
+  }
+
+  return (
+    <Modal title={`${open ? 'Change mechanic for' : 'Assign a mechanic to'} ${vehicle.registrationNumber}`}
+      subtitle={open ? `${open.mechanicName} has it now (${JOB_STAGE_LABELS[open.stage]}).` : `${vehicle.make} ${vehicle.model} · ${vehicle.customerName}`}
+      onClose={onClose} busy={save.busy}>
+      <form className="form" onSubmit={submit}>
+        {choices.length === 0 ? (
+          <p className="muted">There are no mechanics in {ws.branchName(vehicle.branchId)} yet. Add one from the Team tab.</p>
+        ) : (
+          <fieldset className="roles">
+            <legend>Mechanic</legend>
+            {choices.map((m) => (
+              <label key={m.id} className={'role' + (mechanicId === m.id ? ' selected' : '')}>
+                <input type="radio" name="mechanic" checked={mechanicId === m.id} onChange={() => setMechanicId(m.id)} />
+                <span><strong>{m.name}</strong>{open?.mechanicId === m.id && <span className="muted small"> (on it now)</span>}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <p className="muted small">The mechanic records a video introducing themself in the AxleOS Mechanic app; the customer gets a link to it.</p>
+        <ErrorText error={save.error} />
+        <Actions busy={save.busy} onClose={onClose} label={open ? 'Change mechanic' : 'Assign'} />
+      </form>
+    </Modal>
+  );
+}
+
+/** The step after [current], as the likeliest choice. */
+function nextStatus(current: VehicleStatus): VehicleStatus {
+  const i = VEHICLE_STATUSES.findIndex((s) => s.id === current);
+  return VEHICLE_STATUSES[Math.min(i + 1, VEHICLE_STATUSES.length - 1)].id;
+}
+
+function SendAnnouncement({ ws, onClose, onSent }: { ws: Workspace; onClose: () => void; onSent: (message: string) => void }) {
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [branchId, setBranchId] = useState<string>(ws.scope ?? '');
+  const save = useSave(ws.handle);
+  const audience = branchId ? ws.branchName(branchId) : ws.branches.length > 1 ? 'all your branches' : ws.branches[0]?.name ?? '';
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || !body.trim()) {
+      save.setError('Enter a title and a message');
+      return;
+    }
+    void save.run(async () => {
+      const result = await api.announce({ title: title.trim(), body: body.trim(), branchId: branchId || null });
+      onSent(result.customers === 0
+        ? 'No customers to send to yet.'
+        : `Sent to ${result.customers} customer${result.customers === 1 ? '' : 's'} (${result.devices} phone${result.devices === 1 ? '' : 's'} with the app).`);
+    });
+  }
+
+  return (
+    <Modal title="Send an announcement" subtitle={`A push notification to every customer of ${audience}. It also stays in their app's inbox.`}
+      onClose={onClose} busy={save.busy}>
+      <form className="form" onSubmit={submit}>
+        {ws.branches.length > 1 && (
+          <label className="field">
+            <span className="field-label">Send to</span>
+            <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              <option value="">Customers of all branches</option>
+              {ws.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+        )}
+        <Field label="Title" value={title} onChange={(v) => setTitle(v.slice(0, 80))} autoFocus hint="e.g. Monsoon check-up offer" />
+        <label className="field">
+          <span className="field-label">Message</span>
+          <textarea value={body} rows={4} maxLength={500} onChange={(e) => setBody(e.target.value)} />
+          <span className="field-hint">{body.length}/500</span>
+        </label>
+        <ErrorText error={save.error} />
+        <Actions busy={save.busy} onClose={onClose} label="Send to customers" />
+      </form>
+    </Modal>
+  );
 }
 
 // ---- Helpers ----

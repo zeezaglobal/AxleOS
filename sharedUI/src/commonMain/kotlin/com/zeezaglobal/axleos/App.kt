@@ -8,6 +8,8 @@ import com.zeezaglobal.axleos.customer.CustomerApp
 import com.zeezaglobal.axleos.customer.CustomerViewModel
 import com.zeezaglobal.axleos.data.CustomerApi
 import com.zeezaglobal.axleos.data.InMemoryTokenStore
+import com.zeezaglobal.axleos.data.NoPushClient
+import com.zeezaglobal.axleos.data.PushClient
 import com.zeezaglobal.axleos.data.TokenStore
 
 /**
@@ -15,13 +17,15 @@ import com.zeezaglobal.axleos.data.TokenStore
  *
  * @param serverUrl where the AxleOS Ktor server runs, e.g. "http://localhost:8080".
  * @param tokenStore keeps the customer signed in between launches.
+ * @param push this phone's push notifications (Firebase Cloud Messaging).
  */
 @Composable
 fun App(
     serverUrl: String = "http://localhost:$SERVER_PORT",
     tokenStore: TokenStore = InMemoryTokenStore(),
+    push: PushClient = NoPushClient,
 ) {
-    val viewModel = viewModel { CustomerViewModel(CustomerApi(serverUrl), tokenStore, serverUrl) }
+    val viewModel = viewModel { CustomerViewModel(CustomerApi(serverUrl), tokenStore, serverUrl, push) }
     MaterialTheme {
         Surface {
             CustomerApp(viewModel)

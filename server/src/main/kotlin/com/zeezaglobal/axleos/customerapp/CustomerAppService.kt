@@ -35,8 +35,10 @@ class CustomerAppService(
     private val random = SecureRandom()
 
     /** Sends a code whether or not any workshop has this number, so it can't be used to look people up. */
-    suspend fun requestCode(request: RequestCodeRequest) {
-        val phone = phone(request.phone)
+    suspend fun requestCode(request: RequestCodeRequest) = sendCode(phone(request.phone))
+
+    /** Texts a sign-in code to [phone] (already normalized). Also used by the job link page. */
+    suspend fun sendCode(phone: String) {
         val code = (0 until CODE_LENGTH).joinToString("") { random.nextInt(10).toString() }
         val now = System.currentTimeMillis()
         val sent = db.query {
@@ -54,24 +56,31 @@ class CustomerAppService(
 
     suspend fun verify(request: VerifyCodeRequest): CustomerTokenResponse {
         val phone = phone(request.phone)
-        val code = request.code.trim()
+        if (!useCode(phone, request.code)) throw Unauthorized("That code is wrong or has expired")
+        return db.query { issueTokens(phone) }
+    }
+
+    /**
+     * Checks a code sent to [phone] and uses it up if right. Wrong guesses count towards
+     * [MAX_ATTEMPTS]; each check runs in its own transaction so a failed attempt is always saved.
+     */
+    suspend fun useCode(phone: String, code: String): Boolean {
         val now = System.currentTimeMillis()
-        // Returns null instead of throwing, so a failed attempt is still saved (a throw would roll it back).
         return db.query {
-            val record = codes.find(phone) ?: return@query null
+            val record = codes.find(phone) ?: return@query false
             if (record.expiresAt < now || record.attempts >= MAX_ATTEMPTS) {
                 codes.delete(phone)
-                return@query null
+                return@query false
             }
-            val matches = MessageDigest.isEqual(record.codeHash.toByteArray(), hashCode(phone, code).toByteArray())
+            val matches = MessageDigest.isEqual(record.codeHash.toByteArray(), hashCode(phone, code.trim()).toByteArray())
             if (!matches) {
                 // After too many wrong guesses the code stops working and a new one is needed.
                 if (record.attempts + 1 >= MAX_ATTEMPTS) codes.delete(phone) else codes.recordFailedAttempt(phone, record.attempts + 1)
-                return@query null
+                return@query false
             }
             codes.delete(phone)
-            issueTokens(phone)
-        } ?: throw Unauthorized("That code is wrong or has expired")
+            true
+        }
     }
 
     /** Swaps a refresh token for a new pair. Reusing an old one ends all of that phone's sessions. */
@@ -104,6 +113,9 @@ class CustomerAppService(
                 year = it.year,
                 color = it.color,
                 workshopName = workshopNames[it.branchId] ?: "",
+                status = it.status,
+                statusNote = it.statusNote,
+                statusUpdatedAt = it.statusUpdatedAt,
             )
         }
     }

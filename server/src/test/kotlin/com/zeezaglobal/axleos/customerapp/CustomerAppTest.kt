@@ -27,11 +27,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Keeps the last code "texted" to each phone. */
-private class FakeSms : SmsSender {
+/** Keeps every text, and the last sign-in code sent to each phone. */
+internal class FakeSms : SmsSender {
     val codes = mutableMapOf<String, String>()
+    val messages = mutableListOf<Pair<String, String>>()
     override suspend fun send(phone: String, message: String) {
-        codes[phone] = Regex("\\d{6}").find(message)!!.value
+        messages += phone to message
+        Regex("code is (\\d{6})").find(message)?.let { codes[phone] = it.groupValues[1] }
     }
 }
 

@@ -40,6 +40,7 @@ export function ManagerDashboard({ user, onLogout, onSessionExpired }: Dashboard
             ws.can('VEHICLE_CREATE') && <button key="w" className="primary" onClick={() => setForm({ kind: 'walkin' })}>+ New walk-in</button>,
             ws.can('USER_CREATE') && <button key="m" onClick={() => setForm({ kind: 'member' })}>+ Add team member</button>,
             ws.can('CUSTOMER_CREATE') && <button key="c" onClick={() => setForm({ kind: 'customer' })}>+ Add customer</button>,
+            ws.can('NOTIFICATION_SEND') && <button key="a" onClick={() => setForm({ kind: 'announcement' })}>Send announcement</button>,
           ]}</QuickActions>
           <h2>Team</h2>
           <RoleSummary members={ws.members} />

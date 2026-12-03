@@ -1,6 +1,7 @@
 package com.zeezaglobal.axleos
 
 import androidx.compose.ui.window.ComposeUIViewController
+import com.zeezaglobal.axleos.data.IosPushClient
 import com.zeezaglobal.axleos.data.UserDefaultsTokenStore
 import platform.UIKit.UIViewController
 
@@ -12,6 +13,8 @@ import platform.UIKit.UIViewController
  */
 private const val SERVER_URL = "http://localhost:$SERVER_PORT"
 
+private val push = IosPushClient()
+
 fun MainViewController(): UIViewController = ComposeUIViewController {
-    App(serverUrl = SERVER_URL, tokenStore = UserDefaultsTokenStore())
+    App(serverUrl = SERVER_URL, tokenStore = UserDefaultsTokenStore(), push = push)
 }

@@ -25,6 +25,7 @@ export function OwnerDashboard({ user, onLogout, onSessionExpired }: DashboardPr
     member: ws.can('USER_CREATE') && <button key="m" onClick={() => setForm({ kind: 'member' })}>+ Add team member</button>,
     customer: ws.can('CUSTOMER_CREATE') && <button key="c" onClick={() => setForm({ kind: 'customer' })}>+ Add customer</button>,
     vehicle: ws.can('VEHICLE_CREATE') && <button key="v" onClick={() => setForm({ kind: 'vehicle' })}>+ Add vehicle</button>,
+    announce: ws.can('NOTIFICATION_SEND') && <button key="a" onClick={() => setForm({ kind: 'announcement' })}>Send announcement</button>,
   };
 
   return (
@@ -44,7 +45,7 @@ export function OwnerDashboard({ user, onLogout, onSessionExpired }: DashboardPr
             <StatCard label="Returning customers" value={returning} hint="New vehicles from existing customers this week" />
             <StatCard label="Team" value={ws.members.filter((m) => m.active).length} onClick={() => setSection('team')} />
           </Stats>
-          <QuickActions>{[add.member, add.customer, add.vehicle]}</QuickActions>
+          <QuickActions>{[add.member, add.customer, add.vehicle, add.announce]}</QuickActions>
           <h2>{ws.branches.length > 1 ? 'Branches' : 'Your branch'}</h2>
           <BranchBreakdown ws={ws} onOpen={ws.branches.length > 1 ? (id) => ws.setScope(id) : undefined} />
           <h2>Team</h2>

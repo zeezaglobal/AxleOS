@@ -1,6 +1,7 @@
 import { ReactNode, useMemo, useState } from 'react';
-import { Customer, Role, ROLE_NAMES, User, Vehicle } from '../api.ts';
+import { Customer, formatRupees, Job, JOB_STAGE_LABELS, Role, ROLE_NAMES, statusLabel, User, Vehicle, VehicleStatus } from '../api.ts';
 import { EmptyState } from '../components/ui.tsx';
+import { AssignMechanic, UpdateStatus } from './forms.tsx';
 import { since, startOfWeek, Workspace } from './useWorkspace.ts';
 
 const dash = <span className="muted">—</span>;
@@ -166,26 +167,71 @@ export function VehiclesTable(props: { ws: Workspace; showBranch: boolean; vehic
 }
 
 function VehicleRows({ ws, vehicles, showBranch }: { ws: Workspace; vehicles: Vehicle[]; showBranch: boolean }) {
+  const [updating, setUpdating] = useState<Vehicle | null>(null);
+  const [assigning, setAssigning] = useState<Vehicle | null>(null);
+  const canUpdate = ws.can('VEHICLE_UPDATE_STATUS');
+  const canAssign = ws.can('JOB_ASSIGN');
   return (
-    <table>
-      <thead>
-        <tr><th>Registration</th><th>Vehicle</th><th>Year</th><th>Color</th><th>Owner</th>{showBranch && <th>Branch</th>}<th>Added</th></tr>
-      </thead>
-      <tbody>
-        {vehicles.map((v) => (
-          <tr key={v.id}>
-            <td className="mono plate">{v.registrationNumber}</td>
-            <td>{v.make} {v.model}</td>
-            <td>{v.year ?? dash}</td>
-            <td>{v.color || dash}</td>
-            <td>{v.customerName} <span className="muted mono small">{v.customerPhone}</span></td>
-            {showBranch && <td>{ws.branchName(v.branchId)}</td>}
-            <td className="muted">{formatDate(v.createdAt)}</td>
+    <>
+      <table>
+        <thead>
+          <tr>
+            <th>Registration</th><th>Vehicle</th><th>Status</th><th>Mechanic</th><th>Owner</th>{showBranch && <th>Branch</th>}<th>Added</th>
+            {(canUpdate || canAssign) && <th />}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {vehicles.map((v) => (
+            <tr key={v.id}>
+              <td className="mono plate">{v.registrationNumber}</td>
+              <td>{v.make} {v.model}{v.year ? ` · ${v.year}` : ''}{v.color && <span className="muted"> · {v.color}</span>}</td>
+              <td>
+                <StatusBadge status={v.status} />
+                {v.statusNote && <div className="muted small status-note" title={v.statusNote}>{v.statusNote}</div>}
+              </td>
+              <td><JobCell job={ws.jobFor(v.id)} /></td>
+              <td>{v.customerName} <span className="muted mono small">{v.customerPhone}</span></td>
+              {showBranch && <td>{ws.branchName(v.branchId)}</td>}
+              <td className="muted">{formatDate(v.createdAt)}</td>
+              {(canUpdate || canAssign) && (
+                <td className="right row-actions">
+                  {canAssign && (
+                    <button onClick={() => setAssigning(v)}>
+                      {ws.jobFor(v.id) && ws.jobFor(v.id)!.stage !== 'COMPLETED' ? 'Mechanic' : 'Assign'}
+                    </button>
+                  )}
+                  {canUpdate && <button onClick={() => setUpdating(v)}>Status</button>}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {updating && <UpdateStatus ws={ws} vehicle={updating} onClose={() => setUpdating(null)} />}
+      {assigning && <AssignMechanic ws={ws} vehicle={assigning} onClose={() => setAssigning(null)} />}
+    </>
   );
+}
+
+/** Who's on the vehicle and where their job is, with the customer's page. */
+function JobCell({ job }: { job?: Job }) {
+  if (!job) return dash;
+  const quote = job.quotes[0];
+  return (
+    <div>
+      <div>{job.mechanicName}</div>
+      <div className="small">
+        <span className={job.stage === 'CHANGES_REQUESTED' ? 'error-text' : 'muted'}>{JOB_STAGE_LABELS[job.stage]}</span>
+        {quote && <span className="muted"> · {formatRupees(quote.total)}</span>}
+        {' · '}
+        <a href={job.customerLink} target="_blank" rel="noreferrer">Customer page</a>
+      </div>
+    </div>
+  );
+}
+
+export function StatusBadge({ status }: { status: VehicleStatus }) {
+  return <span className={`status status-${status.toLowerCase().replace(/_/g, '-')}`}>{statusLabel(status)}</span>;
 }
 
 // ---- Branch breakdown (owners and super admins) ----

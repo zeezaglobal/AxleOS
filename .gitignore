@@ -20,3 +20,7 @@ node_modules/
 
 # Local H2 database for the Ktor server
 server/data/
+
+# Firebase service-account keys (server push credentials) must never be committed
+*firebase-adminsdk*.json
+server/firebase*.json

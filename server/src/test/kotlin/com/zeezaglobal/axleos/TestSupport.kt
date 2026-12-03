@@ -13,6 +13,8 @@ import com.zeezaglobal.axleos.config.DatabaseConfig
 import com.zeezaglobal.axleos.config.JwtConfig
 import com.zeezaglobal.axleos.customerapp.LogSmsSender
 import com.zeezaglobal.axleos.customerapp.SmsSender
+import com.zeezaglobal.axleos.notifications.LogPushSender
+import com.zeezaglobal.axleos.notifications.PushSender
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -45,15 +47,19 @@ fun testConfig(loginAttemptsPerMinute: Int = 1_000) = AppConfig(
     bootstrapAdmin = BootstrapAdmin(email = ADMIN_EMAIL, password = ADMIN_PASSWORD),
     loginAttemptsPerMinute = loginAttemptsPerMinute,
     bcryptCost = 4,
+    mediaDir = kotlin.io.path.createTempDirectory("axleos-media").toString(),
+    publicWebUrl = "https://app.test",
+    maxVideoBytes = 1024 * 1024,
 )
 
 /** Runs [block] against the real app module with a JSON client. */
 fun authTest(
     config: AppConfig = testConfig(),
     sms: SmsSender = LogSmsSender(),
+    push: PushSender = LogPushSender(),
     block: suspend ApplicationTestBuilder.(HttpClient) -> Unit,
 ) = testApplication {
-    application { module(config, sms) }
+    application { module(config, sms, push) }
     val client = createClient { install(ContentNegotiation) { json(AppJson) } }
     block(client)
 }

@@ -16,7 +16,13 @@ class AppDatabase(config: DatabaseConfig) {
 
     init {
         transaction(database) {
-            SchemaUtils.create(Users, Branches, UserBranches, RefreshTokens, Customers, Vehicles, PhoneCodes, CustomerRefreshTokens)
+            // Also adds columns introduced since the database was created (e.g. vehicles.status).
+            @Suppress("DEPRECATION")
+            SchemaUtils.createMissingTablesAndColumns(
+                Users, Branches, UserBranches, RefreshTokens, Customers, Vehicles, PhoneCodes, CustomerRefreshTokens,
+                DeviceTokens, CustomerNotifications,
+                StaffDeviceTokens, Jobs, JobVideos, Quotes,
+            )
         }
     }
 

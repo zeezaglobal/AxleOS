@@ -6,7 +6,24 @@ export type Role = 'SUPER_ADMIN' | 'BRANCH_OWNER' | 'BRANCH_MANAGER' | 'STAFF' |
 export type Permission =
   | 'BRANCH_CREATE' | 'BRANCH_READ' | 'BRANCH_UPDATE'
   | 'USER_READ' | 'USER_CREATE' | 'USER_UPDATE' | 'USER_RESET_PASSWORD'
-  | 'CUSTOMER_READ' | 'CUSTOMER_CREATE' | 'VEHICLE_READ' | 'VEHICLE_CREATE';
+  | 'CUSTOMER_READ' | 'CUSTOMER_CREATE' | 'VEHICLE_READ' | 'VEHICLE_CREATE'
+  | 'VEHICLE_UPDATE_STATUS' | 'NOTIFICATION_SEND' | 'JOB_ASSIGN' | 'JOB_WORK';
+
+/** Where a vehicle is in its visit (sharedLogic api/VehicleStatus.kt). Each change is pushed to the customer. */
+export type VehicleStatus =
+  | 'CHECKED_IN' | 'INSPECTION' | 'WAITING_FOR_PARTS' | 'IN_SERVICE' | 'QUALITY_CHECK' | 'READY' | 'DELIVERED';
+
+export const VEHICLE_STATUSES: { id: VehicleStatus; label: string; customerMessage: string }[] = [
+  { id: 'CHECKED_IN', label: 'Checked in', customerMessage: 'Your vehicle has been checked in.' },
+  { id: 'INSPECTION', label: 'Inspection', customerMessage: "We're inspecting your vehicle." },
+  { id: 'WAITING_FOR_PARTS', label: 'Waiting for parts', customerMessage: "We're waiting for parts for your vehicle." },
+  { id: 'IN_SERVICE', label: 'In service', customerMessage: 'Your vehicle is being serviced.' },
+  { id: 'QUALITY_CHECK', label: 'Quality check', customerMessage: "Service is done; we're doing a final quality check." },
+  { id: 'READY', label: 'Ready for pickup', customerMessage: 'Your vehicle is ready for pickup.' },
+  { id: 'DELIVERED', label: 'Delivered', customerMessage: 'Your vehicle has been handed over. Thank you!' },
+];
+
+export const statusLabel = (status: VehicleStatus) => VEHICLE_STATUSES.find((s) => s.id === status)?.label ?? status;
 
 export const ROLE_NAMES: Record<Role, string> = {
   SUPER_ADMIN: 'Super Admin',
@@ -81,6 +98,92 @@ export interface Vehicle {
   year?: number | null;
   color: string;
   createdAt: number;
+  status: VehicleStatus;
+  statusNote: string;
+  statusUpdatedAt: number;
+}
+
+// ---- Service jobs (sharedLogic api/Jobs.kt) ----
+
+export type JobStage = 'ASSIGNED' | 'INTRODUCED' | 'QUOTE_SENT' | 'CHANGES_REQUESTED' | 'QUOTE_ACCEPTED' | 'COMPLETED';
+export type VideoKind = 'INTRO' | 'INSPECTION' | 'FINAL';
+export type QuoteStatus = 'PENDING' | 'CHANGES_REQUESTED' | 'ACCEPTED' | 'SUPERSEDED';
+
+export const JOB_STAGE_LABELS: Record<JobStage, string> = {
+  ASSIGNED: 'Mechanic assigned',
+  INTRODUCED: 'Mechanic introduced',
+  QUOTE_SENT: 'Quote sent',
+  CHANGES_REQUESTED: 'Changes requested',
+  QUOTE_ACCEPTED: 'Quote accepted',
+  COMPLETED: 'Work done',
+};
+
+/** Amounts are in paise (1/100 rupee). */
+export interface QuoteItem { description: string; amount: number }
+
+export interface Quote {
+  id: string;
+  version: number;
+  items: QuoteItem[];
+  note: string;
+  total: number;
+  status: QuoteStatus;
+  customerComment: string;
+  createdAt: number;
+  respondedAt?: number | null;
+}
+
+export interface JobVideo { id: string; kind: VideoKind; url: string; sizeBytes: number; createdAt: number; sent: boolean }
+
+export interface Job {
+  id: string;
+  branchId: string;
+  workshopName: string;
+  vehicleId: string;
+  registrationNumber: string;
+  vehicleName: string;
+  customerName: string;
+  customerPhone: string;
+  mechanicId: string;
+  mechanicName: string;
+  stage: JobStage;
+  customerLink: string;
+  videos: JobVideo[];
+  quotes: Quote[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** What the customer sees on the link page. */
+export interface CustomerJobView {
+  id: string;
+  vehicleId: string;
+  workshopName: string;
+  registrationNumber: string;
+  vehicleName: string;
+  mechanicName: string;
+  stage: JobStage;
+  videos: JobVideo[];
+  quote?: Quote | null;
+  maskedPhone: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MechanicOption { id: string; name: string; branchIds: string[] }
+
+/** The server path of a video, as a URL this page can load. */
+export const videoSrc = (video: JobVideo) => BASE + video.url;
+
+/** 125050 -> "₹1,250.50" (Indian digit grouping). */
+export function formatRupees(paise: number): string {
+  return '₹' + (paise / 100).toLocaleString('en-IN', { minimumFractionDigits: paise % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+}
+
+/** How many customers an announcement went to, and how many of their phones got a push. */
+export interface AnnouncementResult {
+  customers: number;
+  devices: number;
 }
 
 interface TokenResponse {
@@ -222,6 +325,25 @@ export const api = {
   vehicles: (branchId?: string | null) => authed<Vehicle[]>('GET', '/vehicles' + q(branchId)),
   addVehicle: (request: { customerId: string; registrationNumber: string; make: string; model: string; year: number | null; color: string }) =>
     authed<Vehicle>('POST', '/vehicles', request),
+  /** Also notifies the vehicle's owner on their phone. */
+  updateVehicleStatus: (vehicleId: string, status: VehicleStatus, note: string) =>
+    authed<Vehicle>('PATCH', `/vehicles/${encodeURIComponent(vehicleId)}/status`, { status, note }),
+  jobs: (branchId?: string | null) => authed<Job[]>('GET', '/jobs' + q(branchId)),
+  mechanics: (branchId?: string | null) => authed<MechanicOption[]>('GET', '/jobs/mechanics' + q(branchId)),
+  /** Puts the mechanic on the vehicle's open job (or opens one). The mechanic gets a push. */
+  assignMechanic: (vehicleId: string, mechanicId: string) => authed<Job>('POST', '/jobs', { vehicleId, mechanicId }),
+  /** Pushes a message to every customer of one branch (or all the sender's branches when branchId is null). */
+  announce: (request: { title: string; body: string; branchId: string | null }) =>
+    authed<AnnouncementResult>('POST', '/notifications/announcements', request),
+};
+
+/** The customer's link page: no sign-in, the token in the link is the key. */
+export const linkApi = {
+  job: (token: string) => send<CustomerJobView>('GET', `/public/jobs/${encodeURIComponent(token)}`),
+  /** Texts a code to the customer's number on file. */
+  requestCode: (token: string) => send<void>('POST', `/public/jobs/${encodeURIComponent(token)}/request-code`),
+  respond: (token: string, request: { code: string; accept: boolean; comment: string }) =>
+    send<CustomerJobView>('POST', `/public/jobs/${encodeURIComponent(token)}/quote`, request),
 };
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');

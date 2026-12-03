@@ -1,8 +1,12 @@
 package com.zeezaglobal.axleos.data
 
+import com.zeezaglobal.axleos.api.CustomerJobView
+import com.zeezaglobal.axleos.api.CustomerNotificationDto
 import com.zeezaglobal.axleos.api.CustomerProfile
 import com.zeezaglobal.axleos.api.CustomerTokenResponse
 import com.zeezaglobal.axleos.api.MyVehicleDto
+import com.zeezaglobal.axleos.api.QuoteResponseRequest
+import com.zeezaglobal.axleos.api.RegisterDeviceRequest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -34,7 +38,24 @@ class CustomerSession(
 
     suspend fun vehicles(): List<MyVehicleDto> = authorized { api.vehicles(it) }
 
-    suspend fun logout() {
+    suspend fun jobs(): List<CustomerJobView> = authorized { api.jobs(it) }
+
+    suspend fun respondToQuote(jobId: String, accept: Boolean, comment: String): CustomerJobView =
+        authorized { api.respondToQuote(it, jobId, QuoteResponseRequest(accept, comment)) }
+
+    suspend fun notifications(): List<CustomerNotificationDto> = authorized { api.notifications(it) }
+
+    suspend fun markNotificationsRead() = authorized { api.markNotificationsRead(it) }
+
+    /** Sends this phone's push token so the customer's notifications reach it. */
+    suspend fun registerPush(request: RegisterDeviceRequest) = authorized { api.registerDevice(it, request) }
+
+    /**
+     * Signs out. [pushToken] is detached from the customer first, so a shared or handed-on
+     * phone stops getting their notifications.
+     */
+    suspend fun logout(pushToken: String? = null) {
+        if (pushToken != null && tokens != null) runCatching { authorized { api.unregisterDevice(it, pushToken) } }
         val refreshToken = tokens?.refreshToken ?: tokenStore.loadRefreshToken()
         tokens = null
         tokenStore.saveRefreshToken(null)

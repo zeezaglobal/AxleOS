@@ -1,6 +1,7 @@
 package com.zeezaglobal.axleos.vehicles
 
 import com.zeezaglobal.axleos.api.VehicleDto
+import com.zeezaglobal.axleos.api.VehicleStatus
 import com.zeezaglobal.axleos.db.Customers
 import com.zeezaglobal.axleos.db.Vehicles
 import org.jetbrains.exposed.v1.core.JoinType
@@ -10,6 +11,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
 import java.util.UUID
 
 /** Every function must be called inside a database transaction (see AppDatabase.query). */
@@ -42,6 +44,7 @@ class VehicleRepository {
         color: String,
     ): VehicleDto {
         val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
         Vehicles.insert {
             it[Vehicles.id] = id
             it[Vehicles.branchId] = branchId
@@ -51,9 +54,19 @@ class VehicleRepository {
             it[Vehicles.model] = model
             it[Vehicles.year] = year
             it[Vehicles.color] = color
-            it[Vehicles.createdAt] = System.currentTimeMillis()
+            it[Vehicles.createdAt] = now
+            it[Vehicles.status] = VehicleStatus.CHECKED_IN.name
+            it[Vehicles.statusUpdatedAt] = now
         }
         return findById(id)!!
+    }
+
+    fun updateStatus(id: String, status: VehicleStatus, note: String) {
+        Vehicles.update({ Vehicles.id eq id }) {
+            it[Vehicles.status] = status.name
+            it[Vehicles.statusNote] = note
+            it[Vehicles.statusUpdatedAt] = System.currentTimeMillis()
+        }
     }
 
     /** Newest first. */
@@ -75,5 +88,8 @@ class VehicleRepository {
         year = row[Vehicles.year],
         color = row[Vehicles.color],
         createdAt = row[Vehicles.createdAt],
+        status = VehicleStatus.entries.firstOrNull { it.name == row[Vehicles.status] } ?: VehicleStatus.CHECKED_IN,
+        statusNote = row[Vehicles.statusNote],
+        statusUpdatedAt = row[Vehicles.statusUpdatedAt],
     )
 }

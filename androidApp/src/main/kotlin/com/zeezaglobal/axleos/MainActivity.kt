@@ -6,6 +6,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import com.zeezaglobal.axleos.push.FcmPushClient
+import com.zeezaglobal.axleos.push.PushNotifications
 
 /**
  * The phone reaches the server through "localhost" after `adb reverse tcp:8080 tcp:8080`,
@@ -19,8 +21,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val tokenStore = FileTokenStore(applicationContext)
+        FcmPushClient.attach(this)
+        val push = FcmPushClient(this)
+        PushNotifications.createChannels(this)
         setContent {
-            App(serverUrl = SERVER_URL, tokenStore = tokenStore)
+            App(serverUrl = SERVER_URL, tokenStore = tokenStore, push = push)
         }
     }
 }

@@ -14,7 +14,12 @@ export function SuperAdminDashboard({ user, onLogout, onSessionExpired }: Dashbo
   const [form, setForm] = useState<FormKind | null>(null);
   const week = startOfWeek();
   const owners = ws.members.filter((m) => m.role === 'BRANCH_OWNER');
-  const addWorkshop = <button className="primary" onClick={() => setForm({ kind: 'workshop' })}>+ Add workshop</button>;
+  const addWorkshop = (
+    <>
+      {ws.can('NOTIFICATION_SEND') && <button onClick={() => setForm({ kind: 'announcement' })}>Send announcement</button>}
+      <button className="primary" onClick={() => setForm({ kind: 'workshop' })}>+ Add workshop</button>
+    </>
+  );
   const all = ws.scope === null;
 
   return (

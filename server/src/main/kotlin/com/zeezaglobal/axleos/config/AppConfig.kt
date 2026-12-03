@@ -18,6 +18,14 @@ data class AppConfig(
     val bcryptCost: Int = 12,
     /** Added to 10-digit phone numbers typed without one, e.g. "91" for India. */
     val defaultCountryCode: String = "91",
+    /** Path to a Firebase service-account JSON file. Unset: pushes are only logged. */
+    val firebaseCredentialsPath: String? = null,
+    /** Where mechanics' videos are stored. */
+    val mediaDir: String = "./data/media",
+    /** The web portal's address, for the links customers get, e.g. "https://app.axleos.in". */
+    val publicWebUrl: String = "http://localhost:5173",
+    /** Largest video a mechanic can upload. */
+    val maxVideoBytes: Long = 300L * 1024 * 1024,
 ) {
     companion object {
         private val log = LoggerFactory.getLogger(AppConfig::class.java)
@@ -32,6 +40,9 @@ data class AppConfig(
          * - SUPERADMIN_EMAIL, SUPERADMIN_PASSWORD: first super admin. If the password is unset,
          *   a random one is generated and printed in the log once.
          * - DEFAULT_COUNTRY_CODE: for phone numbers typed without one, default "91".
+         * - FIREBASE_CREDENTIALS: path to the Firebase service-account JSON, for push notifications.
+         * - MEDIA_DIR: where videos are stored, default ./data/media.
+         * - PUBLIC_WEB_URL: the web portal's address, used in links sent to customers.
          */
         fun fromEnv(env: (String) -> String? = System::getenv): AppConfig {
             val secret = env("JWT_SECRET")?.takeIf { it.isNotBlank() } ?: run {
@@ -55,6 +66,9 @@ data class AppConfig(
                     email = env("SUPERADMIN_EMAIL") ?: "admin@axleos.local",
                     password = env("SUPERADMIN_PASSWORD")?.takeIf { it.isNotBlank() },
                 ),
+                firebaseCredentialsPath = env("FIREBASE_CREDENTIALS")?.takeIf { it.isNotBlank() },
+                mediaDir = env("MEDIA_DIR")?.takeIf { it.isNotBlank() } ?: "./data/media",
+                publicWebUrl = env("PUBLIC_WEB_URL")?.takeIf { it.isNotBlank() }?.trimEnd('/') ?: "http://localhost:5173",
                 defaultCountryCode = env("DEFAULT_COUNTRY_CODE")?.trim()?.removePrefix("+")?.takeIf { it.isNotEmpty() } ?: "91",
             )
         }

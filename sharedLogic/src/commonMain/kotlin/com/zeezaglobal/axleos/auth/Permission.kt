@@ -20,4 +20,12 @@ enum class Permission {
     CUSTOMER_CREATE,
     VEHICLE_READ,
     VEHICLE_CREATE,
+    /** Move a vehicle through its visit (checked in, in service, ready...). Notifies the customer. */
+    VEHICLE_UPDATE_STATUS,
+    /** Send announcements to a branch's customers. */
+    NOTIFICATION_SEND,
+    /** Assign a mechanic to a vehicle (opens a service job). */
+    JOB_ASSIGN,
+    /** Work the jobs assigned to you: videos, quotes, finishing. */
+    JOB_WORK,
 }

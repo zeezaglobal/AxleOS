@@ -31,6 +31,7 @@ enum class Role(val displayName: String) {
                 Permission.USER_CREATE,
                 Permission.USER_UPDATE,
                 Permission.USER_RESET_PASSWORD,
+                Permission.NOTIFICATION_SEND,
             ) + CUSTOMERS_AND_VEHICLES
             BRANCH_MANAGER -> setOf(
                 Permission.BRANCH_READ,
@@ -38,11 +39,20 @@ enum class Role(val displayName: String) {
                 Permission.USER_CREATE,
                 Permission.USER_UPDATE,
                 Permission.USER_RESET_PASSWORD,
+                Permission.NOTIFICATION_SEND,
             ) + CUSTOMERS_AND_VEHICLES
             // Front desk books customers and their vehicles in.
             FRONT_DESK -> setOf(Permission.BRANCH_READ) + CUSTOMERS_AND_VEHICLES
-            // Staff and mechanics can look customers and vehicles up, but not add them.
-            STAFF, MECHANIC -> setOf(
+            // Mechanics work their assigned jobs and update vehicle status, but can't add records.
+            MECHANIC -> setOf(
+                Permission.BRANCH_READ,
+                Permission.CUSTOMER_READ,
+                Permission.VEHICLE_READ,
+                Permission.VEHICLE_UPDATE_STATUS,
+                Permission.JOB_WORK,
+            )
+            // Staff can look customers and vehicles up, but not change them.
+            STAFF -> setOf(
                 Permission.BRANCH_READ,
                 Permission.CUSTOMER_READ,
                 Permission.VEHICLE_READ,
@@ -79,4 +89,6 @@ private val CUSTOMERS_AND_VEHICLES = setOf(
     Permission.CUSTOMER_CREATE,
     Permission.VEHICLE_READ,
     Permission.VEHICLE_CREATE,
+    Permission.VEHICLE_UPDATE_STATUS,
+    Permission.JOB_ASSIGN,
 )

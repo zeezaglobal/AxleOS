@@ -72,6 +72,10 @@ object Vehicles : Table("vehicles") {
     val year = integer("year").nullable()
     val color = varchar("color", 30).default("")
     val createdAt = long("created_at")
+    /** A [com.zeezaglobal.axleos.api.VehicleStatus] name. */
+    val status = varchar("status", 24).default("CHECKED_IN")
+    val statusNote = varchar("status_note", 300).default("")
+    val statusUpdatedAt = long("status_updated_at").default(0)
 
     override val primaryKey = PrimaryKey(id)
 
@@ -98,6 +102,85 @@ object CustomerRefreshTokens : Table("customer_refresh_tokens") {
     val tokenHash = varchar("token_hash", 64).uniqueIndex()
     val expiresAt = long("expires_at")
     val revoked = bool("revoked").default(false)
+
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** Firebase Cloud Messaging tokens of the customer app, one row per installed app. */
+object DeviceTokens : Table("device_tokens") {
+    val token = varchar("token", 512)
+    val phone = varchar("phone", 16).index()
+    val platform = varchar("platform", 10)
+    val updatedAt = long("updated_at")
+
+    override val primaryKey = PrimaryKey(token)
+}
+
+/** The customer's in-app inbox. Every push is also saved here, so nothing is lost if a push fails. */
+object CustomerNotifications : Table("customer_notifications") {
+    val id = varchar("id", 36)
+    val phone = varchar("phone", 16).index()
+    val kind = varchar("kind", 20)
+    val title = varchar("title", 120)
+    val body = varchar("body", 1000)
+    val vehicleId = varchar("vehicle_id", 36).nullable()
+    val createdAt = long("created_at")
+    val readAt = long("read_at").nullable()
+
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** Firebase Cloud Messaging tokens of staff apps (the mechanic app), one row per installed app. */
+object StaffDeviceTokens : Table("staff_device_tokens") {
+    val token = varchar("token", 512)
+    val userId = varchar("user_id", 36).references(Users.id, onDelete = ReferenceOption.CASCADE).index()
+    val updatedAt = long("updated_at")
+
+    override val primaryKey = PrimaryKey(token)
+}
+
+/** One visit of one vehicle, worked by one mechanic (see api/Jobs.kt for the steps). */
+object Jobs : Table("jobs") {
+    val id = varchar("id", 36)
+    val branchId = varchar("branch_id", 36).references(Branches.id, onDelete = ReferenceOption.CASCADE).index()
+    val vehicleId = varchar("vehicle_id", 36).references(Vehicles.id, onDelete = ReferenceOption.CASCADE).index()
+    val mechanicId = varchar("mechanic_id", 36).references(Users.id).index()
+    /** A [com.zeezaglobal.axleos.api.JobStage] name. */
+    val stage = varchar("stage", 24)
+    /** Unguessable id in the customer's link. */
+    val linkToken = varchar("link_token", 64).uniqueIndex()
+    val createdAt = long("created_at")
+    val updatedAt = long("updated_at")
+
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** Videos the mechanic recorded. The files live in the media folder, named by id. */
+object JobVideos : Table("job_videos") {
+    val id = varchar("id", 36)
+    val jobId = varchar("job_id", 36).references(Jobs.id, onDelete = ReferenceOption.CASCADE).index()
+    val kind = varchar("kind", 16)
+    val fileName = varchar("file_name", 80)
+    val sizeBytes = long("size_bytes")
+    val createdAt = long("created_at")
+    /** When it went to the customer; null while it's a draft. */
+    val sentAt = long("sent_at").nullable()
+
+    override val primaryKey = PrimaryKey(id)
+}
+
+object Quotes : Table("quotes") {
+    val id = varchar("id", 36)
+    val jobId = varchar("job_id", 36).references(Jobs.id, onDelete = ReferenceOption.CASCADE).index()
+    val version = integer("version")
+    /** The line items as JSON (a list of api.QuoteItem). */
+    val items = text("items")
+    val note = varchar("note", 500).default("")
+    val total = long("total")
+    val status = varchar("status", 20)
+    val customerComment = varchar("customer_comment", 500).default("")
+    val createdAt = long("created_at")
+    val respondedAt = long("responded_at").nullable()
 
     override val primaryKey = PrimaryKey(id)
 }

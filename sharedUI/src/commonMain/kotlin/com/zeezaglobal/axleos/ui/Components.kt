@@ -243,8 +243,7 @@ internal fun TeslaCard(modifier: Modifier = Modifier, content: @Composable () ->
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, axleExtra().hairline),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        content = content,
-    )
+    ) { content() }
 }
 
 @Composable

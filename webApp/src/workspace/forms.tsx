@@ -1,7 +1,7 @@
 import { FormEvent, ReactNode, useState } from 'react';
 import {
-  api, assignableRoles, Branch, Customer, JOB_STAGE_LABELS, Role, ROLE_DESCRIPTIONS, ROLE_NAMES, statusLabel, Vehicle, VEHICLE_STATUSES,
-  VehicleStatus,
+  api, assignableRoles, Branch, Customer, generatePassword, JOB_STAGE_LABELS, Role, ROLE_DESCRIPTIONS, ROLE_NAMES, statusLabel, Vehicle, VEHICLE_STATUSES,
+  User, VehicleStatus,
 } from '../api.ts';
 import { ErrorText, Field, Modal, SubmitButton } from '../components/ui.tsx';
 import { Workspace } from './useWorkspace.ts';
@@ -190,6 +190,70 @@ function SendAnnouncement({ ws, onClose, onSent }: { ws: Workspace; onClose: () 
         </label>
         <ErrorText error={save.error} />
         <Actions busy={save.busy} onClose={onClose} label="Send to customers" />
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * Sets a new password for a team member. Passwords are stored only as hashes, so nobody can see
+ * the old one; the new one is shown once here to hand over, and they should change it after signing in.
+ */
+export function ResetPassword({ ws, member, onClose }: { ws: Workspace; member: User; onClose: () => void }) {
+  const [password, setPassword] = useState(() => generatePassword());
+  const [done, setDone] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const save = useSave(ws.handle);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (password.length < 8) return save.setError('Password must be at least 8 characters');
+    void save.run(async () => {
+      await api.resetPassword(member.id, password);
+      setDone(true);
+      ws.notify(`Reset the password for ${member.name}`);
+    });
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(password);
+      setCopied(true);
+    } catch {
+      save.setError("Couldn't copy. Select the password and copy it yourself.");
+    }
+  }
+
+  if (done) {
+    return (
+      <Modal title={`New password for ${member.name}`} subtitle="Give it to them now: it won't be shown again. They've been signed out on every device." onClose={onClose}>
+        <div className="secret">
+          <code>{password}</code>
+          <button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+        </div>
+        <p className="muted small">They sign in with {member.email} and this password, then change it from their account.</p>
+        <ErrorText error={save.error} />
+        <div className="form-actions"><button className="primary" onClick={onClose}>Done</button></div>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal title={`Reset password for ${member.name}`}
+      subtitle={`${member.email} · ${ROLE_NAMES[member.role]}. Their current password stops working and they're signed out everywhere.`}
+      onClose={onClose} busy={save.busy}>
+      <form className="form" onSubmit={submit}>
+        <label className="field">
+          <span className="field-label">New password</span>
+          <div className="secret-input">
+            <input type="text" value={password} onChange={(e) => { setPassword(e.target.value); setCopied(false); }}
+              autoComplete="off" spellCheck={false} autoFocus style={{ fontFamily: 'var(--mono)' }} />
+            <button type="button" onClick={() => { setPassword(generatePassword()); setCopied(false); }}>Generate</button>
+          </div>
+          <span className="field-hint">At least 8 characters. A random one is filled in; you can type your own.</span>
+        </label>
+        <ErrorText error={save.error} />
+        <Actions busy={save.busy} onClose={onClose} label="Reset password" />
       </form>
     </Modal>
   );

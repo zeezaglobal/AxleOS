@@ -58,6 +58,24 @@ export function assignableRoles(role: Role): Role[] {
   return manageable[role].filter((r) => r !== 'SUPER_ADMIN');
 }
 
+/**
+ * True if [actor] may reset [target]'s password; the server checks the same (AccessPolicy.canManage).
+ * Nobody resets their own here: that's "change password", which needs the current one.
+ */
+export function canResetPassword(actor: User, target: User): boolean {
+  if (target.id === actor.id || !actor.permissions.includes('USER_RESET_PASSWORD')) return false;
+  if (actor.role === 'SUPER_ADMIN') return true;
+  return assignableRoles(actor.role).includes(target.role) &&
+    target.branchIds.length > 0 && target.branchIds.every((b) => actor.branchIds.includes(b));
+}
+
+/** A random password that's easy to read out: no 0/O, 1/l/I. */
+export function generatePassword(length = 12): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const bytes = crypto.getRandomValues(new Uint32Array(length));
+  return Array.from(bytes, (n) => alphabet[n % alphabet.length]).join('');
+}
+
 export const roleRank = (role: Role) => ROLE_ORDER.indexOf(role);
 
 export interface User {
@@ -319,6 +337,9 @@ export const api = {
   members: (branchId?: string | null) => authed<User[]>('GET', '/users' + q(branchId)),
   addMember: (request: { name: string; email: string; password: string; role: Role; branchIds: string[] }) =>
     authed<User>('POST', '/users', request),
+  /** Sets a new password for a team member and signs them out everywhere. */
+  resetPassword: (userId: string, newPassword: string) =>
+    authed<void>('POST', `/users/${encodeURIComponent(userId)}/reset-password`, { newPassword }),
   customers: (branchId?: string | null) => authed<Customer[]>('GET', '/customers' + q(branchId)),
   addCustomer: (request: { branchId: string; name: string; phone: string; email: string }) =>
     authed<Customer>('POST', '/customers', request),

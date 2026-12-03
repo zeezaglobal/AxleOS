@@ -92,6 +92,7 @@ Set these environment variables for anything beyond local development:
 | `SUPERADMIN_EMAIL` | `admin@axleos.local` |
 | `SUPERADMIN_PASSWORD` | generated and printed in the log once |
 | `FIREBASE_CREDENTIALS` | path to a Firebase service-account JSON; without it pushes are only logged |
+| `SMS_TO_EMULATOR` | off; `true` also delivers every SMS (codes, job links) to running Android emulators via adb (`ADB_PATH` if adb isn't in the Android SDK) |
 
 Endpoints: `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/change-password`,
 `GET /auth/me`, `/users` (GET, POST, `GET/PATCH /users/{id}`, `POST /users/{id}/reset-password`),

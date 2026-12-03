@@ -54,7 +54,7 @@ export function SuperAdminDashboard({ user, onLogout, onSessionExpired }: Dashbo
         <>
           <SectionHeader title="Users" subtitle="Everyone who signs in to this portal."
             action={ws.branches.length > 0 && <button className="primary" onClick={() => setForm({ kind: 'member' })}>+ Add user</button>} />
-          <TeamTable ws={ws} members={ws.members} showBranch />
+          <TeamTable ws={ws} members={ws.members} showBranch filterable />
         </>
       )}
       {section === 'customers' && (

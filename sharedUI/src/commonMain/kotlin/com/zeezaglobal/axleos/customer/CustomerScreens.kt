@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
@@ -96,11 +97,11 @@ fun CustomerApp(viewModel: CustomerViewModel) {
             when {
                 job != null -> {
                     SystemBackHandler(onBack = viewModel::closeJob)
-                    JobScreen(job, viewModel.serverUrl, state.busy, state.error, viewModel::closeJob, viewModel::respondToQuote)
+                    JobScreen(job, viewModel.serverUrl, state.busy, state.error, screen.loading, viewModel::refresh, viewModel::closeJob, viewModel::respondToQuote)
                 }
                 screen.showingInbox -> {
                     SystemBackHandler(onBack = viewModel::closeInbox)
-                    InboxScreen(screen, viewModel::closeInbox) { vehicleId -> screen.jobFor(vehicleId)?.let { viewModel.openJob(it.id) } }
+                    InboxScreen(screen, viewModel::refresh, viewModel::closeInbox) { vehicleId -> screen.jobFor(vehicleId)?.let { viewModel.openJob(it.id) } }
                 }
                 else -> HomeScreen(screen, viewModel::refresh, viewModel::openInbox, viewModel::logout, viewModel::openJob)
             }
@@ -203,17 +204,9 @@ private fun HomeScreen(
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (screen.loading) {
-                LinearProgressIndicator(
-                    Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                )
-            } else {
-                Spacer(Modifier.height(4.dp))
-            }
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Pull down to reload; the indicator also shows while the first load runs.
+        PullToRefreshBox(isRefreshing = screen.loading, onRefresh = onRefresh, modifier = Modifier.padding(padding).fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 screen.loadError?.let { message -> item { ErrorCard(message, onRefresh) } }
                 item {
                     Text("My vehicles", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -257,7 +250,7 @@ private fun Bell(unread: Int, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun InboxScreen(screen: CustomerScreen.Home, onBack: () -> Unit, onOpenVehicleJob: (String) -> Unit) {
+private fun InboxScreen(screen: CustomerScreen.Home, onRefresh: () -> Unit, onBack: () -> Unit, onOpenVehicleJob: (String) -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -276,16 +269,20 @@ private fun InboxScreen(screen: CustomerScreen.Home, onBack: () -> Unit, onOpenV
             )
         },
     ) { padding ->
+      PullToRefreshBox(isRefreshing = screen.loading, onRefresh = onRefresh, modifier = Modifier.padding(padding).fillMaxSize()) {
         if (screen.notifications.isEmpty()) {
-            Box(Modifier.padding(padding).fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    "No notifications yet. When your workshop updates your vehicle, you'll see it here.",
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            // Scrollable so the pull gesture works on an empty list too.
+            LazyColumn(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                item {
+                    Text(
+                        "No notifications yet. When your workshop updates your vehicle, you'll see it here.",
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         } else {
-            LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize()) {
                 items(screen.notifications, key = { it.id }) { notification ->
                     val vehicleId = notification.vehicleId
                     val opensJob = notification.kind == NotificationKind.SERVICE_JOB && vehicleId != null && screen.jobFor(vehicleId) != null
@@ -296,6 +293,7 @@ private fun InboxScreen(screen: CustomerScreen.Home, onBack: () -> Unit, onOpenV
                 }
             }
         }
+      }
     }
 }
 
@@ -463,6 +461,8 @@ private fun JobScreen(
     serverUrl: String,
     busy: Boolean,
     error: String?,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
     onBack: () -> Unit,
     onRespond: (jobId: String, accept: Boolean, comment: String) -> Unit,
 ) {
@@ -490,7 +490,8 @@ private fun JobScreen(
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.padding(padding).fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text("Your mechanic: ${job.mechanicName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(customerStep(job), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -501,6 +502,7 @@ private fun JobScreen(
             items(job.videos, key = { it.id }) { video -> VideoRow(video, job.mechanicName) { uriHandler.openUri(serverUrl + video.url) } }
             job.quote?.let { quote -> item { QuoteCard(job, quote, busy, error, onRespond) } }
         }
+      }
     }
 }
 

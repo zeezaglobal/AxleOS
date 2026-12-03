@@ -52,7 +52,7 @@ export function ManagerDashboard({ user, onLogout, onSessionExpired }: Dashboard
         <>
           <SectionHeader title="Team" subtitle={branch}
             action={ws.can('USER_CREATE') && <button className="primary" onClick={() => setForm({ kind: 'member' })}>+ Add member</button>} />
-          <TeamTable ws={ws} members={ws.members} showBranch={false} />
+          <TeamTable ws={ws} members={ws.members} showBranch={false} filterable />
         </>
       )}
       {section === 'customers' && (

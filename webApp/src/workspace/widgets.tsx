@@ -1,7 +1,7 @@
 import { ReactNode, useMemo, useState } from 'react';
-import { Customer, formatRupees, Job, JOB_STAGE_LABELS, Role, ROLE_NAMES, statusLabel, User, Vehicle, VehicleStatus } from '../api.ts';
+import { canResetPassword, Customer, formatRupees, Job, JOB_STAGE_LABELS, Role, ROLE_NAMES, statusLabel, User, Vehicle, VehicleStatus } from '../api.ts';
 import { EmptyState } from '../components/ui.tsx';
-import { AssignMechanic, UpdateStatus } from './forms.tsx';
+import { AssignMechanic, ResetPassword, UpdateStatus } from './forms.tsx';
 import { since, startOfWeek, Workspace } from './useWorkspace.ts';
 
 const dash = <span className="muted">—</span>;
@@ -71,25 +71,89 @@ function matchVehicle(v: Vehicle, query: string): boolean {
 
 // ---- Team ----
 
-export function TeamTable({ ws, members, showBranch }: { ws: Workspace; members: User[]; showBranch: boolean }) {
+type StatusFilter = 'all' | 'active' | 'deactivated';
+
+/**
+ * The team list. With [filterable], a bar above it narrows the list by name or email, role,
+ * branch (when branches are shown) and active or deactivated.
+ */
+export function TeamTable({ ws, members, showBranch, filterable }: { ws: Workspace; members: User[]; showBranch: boolean; filterable?: boolean }) {
+  const [query, setQuery] = useState('');
+  const [role, setRole] = useState<Role | ''>('');
+  const [branch, setBranch] = useState('');
+  const [status, setStatus] = useState<StatusFilter>('all');
+  const [resetting, setResetting] = useState<User | null>(null);
+  const canReset = (m: User) => canResetPassword(ws.user, m);
+  const anyResettable = members.some(canReset);
+
+  // Only offer roles and branches someone on the list actually has.
+  const roles = useMemo(() => (Object.keys(ROLE_NAMES) as Role[]).filter((r) => members.some((m) => m.role === r)), [members]);
+  const branchIds = useMemo(() => [...new Set(members.flatMap((m) => m.branchIds))], [members]);
+
+  const rows = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    return members.filter((m) =>
+      (!text || m.name.toLowerCase().includes(text) || m.email.toLowerCase().includes(text)) &&
+      (!role || m.role === role) &&
+      (!branch || m.branchIds.includes(branch)) &&
+      (status === 'all' || m.active === (status === 'active')));
+  }, [members, query, role, branch, status]);
+
   if (members.length === 0) return <EmptyState title="No team members yet" />;
+  const filtered = query !== '' || role !== '' || branch !== '' || status !== 'all';
+  const clear = () => { setQuery(''); setRole(''); setBranch(''); setStatus('all'); };
+
   return (
-    <table>
-      <thead>
-        <tr><th>Name</th><th>Email</th><th>Role</th>{showBranch && <th>Branch</th>}<th>Status</th></tr>
-      </thead>
-      <tbody>
-        {members.map((m) => (
-          <tr key={m.id}>
-            <td>{m.name}{m.id === ws.user.id && <span className="muted"> (you)</span>}</td>
-            <td>{m.email}</td>
-            <td><span className="tag">{ROLE_NAMES[m.role]}</span></td>
-            {showBranch && <td>{m.branchIds.length ? m.branchIds.map(ws.branchName).join(', ') : dash}</td>}
-            <td>{m.active ? 'Active' : <span className="error-text">Deactivated</span>}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      {filterable && (
+        <div className="toolbar filters">
+          <Search value={query} onChange={setQuery} placeholder="Search name or email" />
+          <select value={role} onChange={(e) => setRole(e.target.value as Role | '')} aria-label="Role">
+            <option value="">All roles</option>
+            {roles.map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
+          </select>
+          {showBranch && branchIds.length > 1 && (
+            <select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="Branch">
+              <option value="">All branches</option>
+              {branchIds.map((id) => <option key={id} value={id}>{ws.branchName(id)}</option>)}
+            </select>
+          )}
+          <select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} aria-label="Status">
+            <option value="all">Any status</option>
+            <option value="active">Active</option>
+            <option value="deactivated">Deactivated</option>
+          </select>
+          {filtered && (
+            <>
+              <span className="muted small">{rows.length} of {members.length}</span>
+              <button onClick={clear}>Clear</button>
+            </>
+          )}
+        </div>
+      )}
+      {rows.length === 0 ? <EmptyState title="No one matches these filters" /> : (
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Email</th><th>Role</th>{showBranch && <th>Branch</th>}<th>Status</th>{anyResettable && <th />}</tr>
+          </thead>
+          <tbody>
+            {rows.map((m) => (
+              <tr key={m.id}>
+                <td>{m.name}{m.id === ws.user.id && <span className="muted"> (you)</span>}</td>
+                <td>{m.email}</td>
+                <td><span className="tag">{ROLE_NAMES[m.role]}</span></td>
+                {showBranch && <td>{m.branchIds.length ? m.branchIds.map(ws.branchName).join(', ') : dash}</td>}
+                <td>{m.active ? 'Active' : <span className="error-text">Deactivated</span>}</td>
+                {anyResettable && (
+                  <td className="right">{canReset(m) && <button onClick={() => setResetting(m)}>Reset password</button>}</td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {resetting && <ResetPassword ws={ws} member={resetting} onClose={() => setResetting(null)} />}
+    </>
   );
 }
 

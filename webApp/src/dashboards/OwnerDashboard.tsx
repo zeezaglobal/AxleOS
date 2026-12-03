@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FormHost, FormKind } from '../workspace/forms.tsx';
+import { BusinessInsights } from '../workspace/insights.tsx';
 import { Shell } from '../workspace/Shell.tsx';
 import { since, startOfWeek, useWorkspace } from '../workspace/useWorkspace.ts';
 import {
@@ -46,6 +47,7 @@ export function OwnerDashboard({ user, onLogout, onSessionExpired }: DashboardPr
             <StatCard label="Team" value={ws.members.filter((m) => m.active).length} onClick={() => setSection('team')} />
           </Stats>
           <QuickActions>{[add.member, add.customer, add.vehicle, add.announce]}</QuickActions>
+          <BusinessInsights ws={ws} />
           <h2>{ws.branches.length > 1 ? 'Branches' : 'Your branch'}</h2>
           <BranchBreakdown ws={ws} onOpen={ws.branches.length > 1 ? (id) => ws.setScope(id) : undefined} />
           <h2>Team</h2>
@@ -61,7 +63,7 @@ export function OwnerDashboard({ user, onLogout, onSessionExpired }: DashboardPr
       {section === 'team' && (
         <>
           <SectionHeader title="Team" subtitle={scopeLabel} action={add.member && <button className="primary" onClick={() => setForm({ kind: 'member' })}>+ Add member</button>} />
-          <TeamTable ws={ws} members={ws.members} showBranch={showBranch} />
+          <TeamTable ws={ws} members={ws.members} showBranch={showBranch} filterable />
         </>
       )}
       {section === 'customers' && (

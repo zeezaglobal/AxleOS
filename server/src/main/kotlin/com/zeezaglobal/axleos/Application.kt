@@ -12,10 +12,12 @@ import com.zeezaglobal.axleos.branches.branchRoutes
 import com.zeezaglobal.axleos.config.AppConfig
 import com.zeezaglobal.axleos.customerapp.CustomerAppService
 import com.zeezaglobal.axleos.customerapp.CustomerRefreshTokenRepository
+import com.zeezaglobal.axleos.customerapp.EmulatorSmsSender
 import com.zeezaglobal.axleos.customerapp.LogSmsSender
 import com.zeezaglobal.axleos.customerapp.PhoneCodeRepository
 import com.zeezaglobal.axleos.customerapp.SmsSender
 import com.zeezaglobal.axleos.customerapp.customerAppRoutes
+import com.zeezaglobal.axleos.customers.CustomerPhoneFixer
 import com.zeezaglobal.axleos.customers.CustomerRepository
 import com.zeezaglobal.axleos.customers.CustomerService
 import com.zeezaglobal.axleos.customers.customerRoutes
@@ -61,12 +63,13 @@ val AppJson = Json {
 }
 
 /**
- * @param sms how sign-in codes reach customers; the default only logs them.
+ * @param sms how codes and links reach customers; the default only logs them (and with
+ *   SMS_TO_EMULATOR=true also delivers them to running Android emulators).
  * @param push how notifications reach the customer app; Firebase when FIREBASE_CREDENTIALS is set, else only logged.
  */
 fun Application.module(
     config: AppConfig = AppConfig.fromEnv(),
-    sms: SmsSender = LogSmsSender(),
+    sms: SmsSender = if (config.smsToEmulator) EmulatorSmsSender() else LogSmsSender(),
     push: PushSender = config.firebaseCredentialsPath?.let(::FcmPushSender) ?: LogPushSender(),
 ) {
     val db = AppDatabase(config.database)
@@ -77,6 +80,7 @@ fun Application.module(
     val tokens = TokenService(config.jwt)
 
     SuperAdminSeeder(db, users, hasher).seedIfEmpty(config.bootstrapAdmin)
+    CustomerPhoneFixer(db, config.defaultCountryCode).run()
 
     install(ContentNegotiation) { json(AppJson) }
     // Video players fetch videos in ranges (iPhones won't play them otherwise).

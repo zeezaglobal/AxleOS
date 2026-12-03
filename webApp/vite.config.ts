@@ -13,6 +13,10 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    // IPv4 loopback, not "localhost": on Windows that resolves to ::1 only, and `adb reverse`
+    // (how emulators and USB phones reach this machine) connects to 127.0.0.1. Desktop browsers
+    // fall back to 127.0.0.1 for "localhost", so http://localhost:5173 still works here.
+    host: '127.0.0.1',
     proxy: {
       '/api': {
         target: 'http://localhost:8080',

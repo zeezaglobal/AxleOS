@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
                                 job, state,
                                 JobActions(
                                     onBack = vm::back,
+                                    onRefresh = vm::refresh,
                                     onRecord = { kind ->
                                         val file = Recordings.newFile(context)
                                         recording = job.id to kind.name

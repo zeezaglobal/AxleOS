@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -104,9 +105,9 @@ fun JobsScreen(state: MechanicState, onOpen: (String) -> Unit, onRefresh: () -> 
             },
         )
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Pull down to reload; the indicator also shows while the first load runs.
+        PullToRefreshBox(isRefreshing = state.loading, onRefresh = onRefresh, modifier = Modifier.padding(padding).fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Message(error = state.error) }
                 if (state.jobs.isEmpty() && !state.loading) {
                     item {
@@ -147,6 +148,7 @@ private fun nextStep(job: JobDto): String = when (job.stage) {
 
 class JobActions(
     val onBack: () -> Unit,
+    val onRefresh: () -> Unit,
     val onRecord: (VideoKind) -> Unit,
     val onWatch: (JobVideoDto) -> Unit,
     val onCall: () -> Unit,
@@ -166,8 +168,9 @@ fun JobScreen(job: JobDto, state: MechanicState, actions: JobActions) {
             navigationIcon = { TextButton(onClick = actions.onBack) { Text("←", style = MaterialTheme.typography.titleLarge) } },
         )
     }) { padding ->
+      PullToRefreshBox(isRefreshing = state.loading, onRefresh = actions.onRefresh, modifier = Modifier.padding(padding).fillMaxSize()) {
         LazyColumn(
-            Modifier.padding(padding).fillMaxSize().imePadding(),
+            Modifier.fillMaxSize().imePadding(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -254,6 +257,7 @@ fun JobScreen(job: JobDto, state: MechanicState, actions: JobActions) {
                 }
             }
         }
+      }
     }
 }
 

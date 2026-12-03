@@ -26,6 +26,8 @@ data class AppConfig(
     val publicWebUrl: String = "http://localhost:5173",
     /** Largest video a mechanic can upload. */
     val maxVideoBytes: Long = 300L * 1024 * 1024,
+    /** Development: also deliver every SMS to running Android emulators. */
+    val smsToEmulator: Boolean = false,
 ) {
     companion object {
         private val log = LoggerFactory.getLogger(AppConfig::class.java)
@@ -43,6 +45,8 @@ data class AppConfig(
          * - FIREBASE_CREDENTIALS: path to the Firebase service-account JSON, for push notifications.
          * - MEDIA_DIR: where videos are stored, default ./data/media.
          * - PUBLIC_WEB_URL: the web portal's address, used in links sent to customers.
+         * - SMS_TO_EMULATOR: "true" to also deliver every SMS to running Android emulators
+         *   (development only; ADB_PATH overrides where adb is).
          */
         fun fromEnv(env: (String) -> String? = System::getenv): AppConfig {
             val secret = env("JWT_SECRET")?.takeIf { it.isNotBlank() } ?: run {
@@ -70,6 +74,7 @@ data class AppConfig(
                 mediaDir = env("MEDIA_DIR")?.takeIf { it.isNotBlank() } ?: "./data/media",
                 publicWebUrl = env("PUBLIC_WEB_URL")?.takeIf { it.isNotBlank() }?.trimEnd('/') ?: "http://localhost:5173",
                 defaultCountryCode = env("DEFAULT_COUNTRY_CODE")?.trim()?.removePrefix("+")?.takeIf { it.isNotEmpty() } ?: "91",
+                smsToEmulator = env("SMS_TO_EMULATOR").equals("true", ignoreCase = true),
             )
         }
 

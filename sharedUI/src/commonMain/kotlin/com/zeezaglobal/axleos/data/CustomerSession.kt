@@ -1,5 +1,7 @@
 package com.zeezaglobal.axleos.data
 
+import com.zeezaglobal.axleos.api.AppointmentDto
+import com.zeezaglobal.axleos.api.BookAppointmentRequest
 import com.zeezaglobal.axleos.api.CustomerJobView
 import com.zeezaglobal.axleos.api.CustomerNotificationDto
 import com.zeezaglobal.axleos.api.CustomerProfile
@@ -65,6 +67,12 @@ class CustomerSession(
         authorized { api.respondToQuote(it, jobId, QuoteResponseRequest(accept, comment)) }
 
     suspend fun notifications(): List<CustomerNotificationDto> = authorized { api.notifications(it) }
+
+    suspend fun appointments(): List<AppointmentDto> = authorized { api.appointments(it) }
+
+    suspend fun bookAppointment(request: BookAppointmentRequest): AppointmentDto = authorized { api.bookAppointment(it, request) }
+
+    suspend fun cancelAppointment(id: String): AppointmentDto = authorized { api.cancelAppointment(it, id) }
 
     suspend fun markNotificationsRead() = authorized { api.markNotificationsRead(it) }
 

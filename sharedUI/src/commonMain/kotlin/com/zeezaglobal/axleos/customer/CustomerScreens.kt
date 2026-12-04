@@ -13,14 +13,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.BadgedBox
@@ -63,7 +73,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zeezaglobal.axleos.APP_VERSION
+import com.zeezaglobal.axleos.api.APPOINTMENT_MAX_DAYS_AHEAD
+import com.zeezaglobal.axleos.api.APPOINTMENT_TIMES
+import com.zeezaglobal.axleos.api.AppointmentDto
+import com.zeezaglobal.axleos.api.AppointmentStatus
 import com.zeezaglobal.axleos.api.CustomerJobView
+import com.zeezaglobal.axleos.api.dateOfEpochDay
+import com.zeezaglobal.axleos.api.formatAppointmentDate
+import com.zeezaglobal.axleos.api.formatAppointmentTime
+import com.zeezaglobal.axleos.platform.DAY_MILLIS
+import com.zeezaglobal.axleos.platform.localMinuteOfDay
+import com.zeezaglobal.axleos.platform.localTodayEpochDay
 import com.zeezaglobal.axleos.api.CustomerNotificationDto
 import com.zeezaglobal.axleos.api.JobStage
 import com.zeezaglobal.axleos.api.JobVideoDto
@@ -147,7 +167,12 @@ fun CustomerApp(viewModel: CustomerViewModel, google: GoogleSignIn? = null) {
         }
         is CustomerScreen.Home -> {
             val job = screen.openJob
+            val bookingVehicle = screen.bookingVehicle
             when {
+                bookingVehicle != null -> {
+                    SystemBackHandler(onBack = viewModel::closeBooking)
+                    BookingScreen(bookingVehicle, state.busy, state.error, viewModel::closeBooking, viewModel::bookAppointment)
+                }
                 job != null -> {
                     SystemBackHandler(onBack = viewModel::closeJob)
                     JobScreen(job, viewModel.serverUrl, state.busy, state.error, screen.loading, viewModel::refresh, viewModel::closeJob, viewModel::respondToQuote)
@@ -156,7 +181,10 @@ fun CustomerApp(viewModel: CustomerViewModel, google: GoogleSignIn? = null) {
                     SystemBackHandler(onBack = viewModel::closeInbox)
                     InboxScreen(screen, viewModel::refresh, viewModel::closeInbox) { vehicleId -> screen.jobFor(vehicleId)?.let { viewModel.openJob(it.id) } }
                 }
-                else -> HomeScreen(screen, viewModel::refresh, viewModel::openInbox, viewModel::logout, viewModel::openJob)
+                else -> HomeScreen(
+                    screen, state.busy, state.error, viewModel::refresh, viewModel::openInbox, viewModel::logout, viewModel::openJob,
+                    onBook = viewModel::startBooking, onCancelAppointment = viewModel::cancelAppointment, onDismissNotice = viewModel::dismissNotice,
+                )
             }
         }
     }
@@ -463,11 +491,28 @@ private fun OrDivider() {
 @Composable
 private fun HomeScreen(
     screen: CustomerScreen.Home,
+    busy: Boolean,
+    error: String?,
     onRefresh: () -> Unit,
     onInbox: () -> Unit,
     onLogout: () -> Unit,
     onOpenJob: (String) -> Unit,
+    onBook: (vehicleId: String) -> Unit,
+    onCancelAppointment: (appointmentId: String) -> Unit,
+    onDismissNotice: () -> Unit,
 ) {
+    var cancelling by remember { mutableStateOf<AppointmentDto?>(null) }
+    cancelling?.let { appointment ->
+        AlertDialog(
+            onDismissRequest = { cancelling = null },
+            title = { Text("Cancel this appointment?") },
+            text = { Text("${appointment.registrationNumber} on ${formatAppointmentDate(appointment.date)} at ${formatAppointmentTime(appointment.time)}.") },
+            confirmButton = {
+                TextButton(onClick = { cancelling = null; onCancelAppointment(appointment.id) }) { Text("Cancel appointment") }
+            },
+            dismissButton = { TextButton(onClick = { cancelling = null }) { Text("Keep it") } },
+        )
+    }
     val profile = screen.profile
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -499,13 +544,20 @@ private fun HomeScreen(
         PullToRefreshBox(isRefreshing = screen.loading, onRefresh = onRefresh, modifier = Modifier.padding(padding).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 screen.loadError?.let { message -> item { ErrorCard(message, onRefresh) } }
+                screen.notice?.let { message -> item { NoticeCard(message, onDismissNotice) } }
+                error?.let { message -> item { ErrorText(message) } }
                 item {
                     Text("My vehicles", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 }
                 if (screen.vehicles.isEmpty() && !screen.loading && screen.loadError == null) {
                     item { NoVehicles(profile) }
                 }
-                items(screen.vehicles, key = { it.id }) { VehicleCard(it, screen.jobFor(it.id), onOpenJob) }
+                items(screen.vehicles, key = { it.id }) { vehicle ->
+                    VehicleCard(
+                        vehicle, screen.jobFor(vehicle.id), screen.appointmentFor(vehicle.id), screen.declinedFor(vehicle.id), busy,
+                        onOpenJob, onBook = { onBook(vehicle.id) }, onCancelAppointment = { cancelling = it },
+                    )
+                }
                 if (profile.workshops.isNotEmpty()) {
                     item {
                         Text(
@@ -658,7 +710,16 @@ private fun Menu(onRefresh: () -> Unit, onLogout: () -> Unit) {
 }
 
 @Composable
-private fun VehicleCard(vehicle: MyVehicleDto, job: CustomerJobView?, onOpenJob: (String) -> Unit) {
+private fun VehicleCard(
+    vehicle: MyVehicleDto,
+    job: CustomerJobView?,
+    appointment: AppointmentDto?,
+    declined: AppointmentDto?,
+    busy: Boolean,
+    onOpenJob: (String) -> Unit,
+    onBook: () -> Unit,
+    onCancelAppointment: (AppointmentDto) -> Unit,
+) {
     TeslaCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -701,6 +762,8 @@ private fun VehicleCard(vehicle: MyVehicleDto, job: CustomerJobView?, onOpenJob:
                     }
                 }
             }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = axleExtra().hairline)
+            NextService(appointment, declined, busy, onBook, onCancelAppointment)
         }
     }
 }
@@ -871,3 +934,232 @@ private fun QuoteCard(job: CustomerJobView, quote: QuoteDto, busy: Boolean, erro
         }
     }
 }
+
+/** The vehicle's booked next service, or a button to book one. */
+@Composable
+private fun NextService(
+    appointment: AppointmentDto?,
+    declined: AppointmentDto?,
+    busy: Boolean,
+    onBook: () -> Unit,
+    onCancel: (AppointmentDto) -> Unit,
+) {
+    if (appointment == null) {
+        if (declined != null) {
+            Text(
+                "${declined.workshopName.ifBlank { "Your workshop" }} couldn't take ${formatAppointmentDate(declined.date)} at " +
+                    formatAppointmentTime(declined.time) + "." + (if (declined.staffNote.isNotBlank()) " \"${declined.staffNote}\"" else "") +
+                    " Pick another time.",
+                style = MaterialTheme.typography.bodySmall,
+                color = axleExtra().warning,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Due for a service?",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            SmallPrimaryButton("Book next service", enabled = !busy, onClick = onBook)
+        }
+        return
+    }
+    val confirmed = appointment.status == AppointmentStatus.CONFIRMED
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (confirmed) "Next service · Confirmed" else "Next service · Waiting for confirmation",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (confirmed) axleExtra().success else MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                "${formatAppointmentDate(appointment.date)}, ${formatAppointmentTime(appointment.time)}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (appointment.note.isNotBlank()) {
+                Text(appointment.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (appointment.staffNote.isNotBlank()) {
+                Text("Workshop: ${appointment.staffNote}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        SmallSecondaryButton("Cancel", enabled = !busy) { onCancel(appointment) }
+    }
+}
+
+@Composable
+private fun NoticeCard(message: String, onDismiss: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = axleExtra().successContainer),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, axleExtra().hairline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(message, color = axleExtra().success, modifier = Modifier.weight(1f))
+            TextButton(onClick = onDismiss) { Text("OK") }
+        }
+    }
+}
+
+/** Pick a day and time for the vehicle's next service; the workshop then confirms it. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun BookingScreen(
+    vehicle: MyVehicleDto,
+    busy: Boolean,
+    error: String?,
+    onBack: () -> Unit,
+    onBook: (date: String?, time: String?, note: String) -> Unit,
+) {
+    val today = remember { localTodayEpochDay() }
+    val lastDay = today + APPOINTMENT_MAX_DAYS_AHEAD
+    var day by rememberSaveable(vehicle.id) { mutableStateOf<Long?>(null) }
+    var time by rememberSaveable(vehicle.id) { mutableStateOf<String?>(null) }
+    var note by rememberSaveable(vehicle.id) { mutableStateOf("") }
+    var pickingDate by remember { mutableStateOf(false) }
+    // Today, only times at least half an hour away.
+    val earliestMinute = if (day == today) localMinuteOfDay() + 30 else 0
+    val times = APPOINTMENT_TIMES.filter { minuteOf(it) >= earliestMinute }
+    if (time != null && time !in times) time = null
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                title = {
+                    Column {
+                        Text("Book next service", fontWeight = FontWeight.Bold)
+                        Text(
+                            listOf(vehicle.registrationNumber, "${vehicle.make} ${vehicle.model}", vehicle.workshopName)
+                                .filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                navigationIcon = {
+                    TextButton(onClick = onBack) {
+                        Text("←", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            Modifier.padding(padding).fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item {
+                Text("Day", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items((0 until QUICK_DAYS).map { today + it }) { option ->
+                        ChoiceChip(dayLabel(option, today), selected = day == option) { day = option }
+                    }
+                    item {
+                        val other = day?.takeIf { it >= today + QUICK_DAYS }
+                        ChoiceChip(other?.let { dayLabel(it, today) } ?: "Other date…", selected = other != null) { pickingDate = true }
+                    }
+                }
+            }
+            item {
+                Text("Time", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                when {
+                    day == null -> Text("Pick a day first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    times.isEmpty() -> Text("No times left today. Pick another day.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        times.forEach { option ->
+                            ChoiceChip(formatAppointmentTime(option), selected = time == option) { time = option }
+                        }
+                    }
+                }
+            }
+            item {
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(500) },
+                    label = { Text("What does it need? (optional)") },
+                    placeholder = { Text("e.g. General service, brakes squeak") },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = teslaTextFieldColors(),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ErrorText(error)
+                    PrimaryButton("Request appointment", busy) { onBook(day?.let(::dateOfEpochDay), time, note) }
+                    Text(
+                        "${vehicle.workshopName.ifBlank { "Your workshop" }} will confirm the time. You'll get a notification.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+
+    if (pickingDate) {
+        // The picker works in UTC midnights: one per calendar day, so day = millis / DAY_MILLIS.
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = day?.let { it * DAY_MILLIS },
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis.floorDiv(DAY_MILLIS) in today..lastDay
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { pickingDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { day = it.floorDiv(DAY_MILLIS) }
+                    pickingDate = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Cancel") } },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
+@Composable
+private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        shape = RoundedCornerShape(50),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+    )
+}
+
+/** Days offered as chips before "Other date…". */
+private const val QUICK_DAYS = 14
+
+/** "Today", "Tomorrow", else "Mon 14 Dec". */
+private fun dayLabel(epochDay: Long, today: Long): String = when (epochDay) {
+    today -> "Today"
+    today + 1 -> "Tomorrow"
+    // "Mon, 14 Dec 2026" -> "Mon 14 Dec"
+    else -> formatAppointmentDate(dateOfEpochDay(epochDay)).replace(",", "").substringBeforeLast(' ')
+}
+
+private fun minuteOf(time: String): Int = time.substringBefore(':').toInt() * 60 + time.substringAfter(':').toInt()

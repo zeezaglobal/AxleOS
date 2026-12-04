@@ -11,6 +11,9 @@ import com.zeezaglobal.axleos.branches.BranchService
 import com.zeezaglobal.axleos.branches.branchRoutes
 import com.zeezaglobal.axleos.config.AppConfig
 import com.zeezaglobal.axleos.config.firebaseApp
+import com.zeezaglobal.axleos.appointments.AppointmentRepository
+import com.zeezaglobal.axleos.appointments.AppointmentService
+import com.zeezaglobal.axleos.appointments.appointmentRoutes
 import com.zeezaglobal.axleos.customerapp.CustomerAppService
 import com.zeezaglobal.axleos.customerapp.CustomerRefreshTokenRepository
 import com.zeezaglobal.axleos.customerapp.CustomerAccountRepository
@@ -143,6 +146,10 @@ fun Application.module(
         videoStore, notificationService, customerAppService, email, sms, config.publicWebUrl,
     )
 
+    val appointmentService = AppointmentService(
+        db, AppointmentRepository(), vehicleRepository, customerRepository, branches, notificationService,
+    )
+
     // Videos vanish a week after upload; the first pass runs at startup so a restart catches up.
     launch { VideoCleanup(db, jobRepository, videoStore).runLoop() }
 
@@ -158,5 +165,6 @@ fun Application.module(
         customerAppRoutes(customerAppService)
         notificationRoutes(notificationService)
         jobRoutes(jobService)
+        appointmentRoutes(appointmentService)
     }
 }

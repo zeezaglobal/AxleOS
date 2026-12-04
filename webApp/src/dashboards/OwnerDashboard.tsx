@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AppointmentsTable, useAppointments } from '../workspace/appointments.tsx';
 import { FormHost, FormKind } from '../workspace/forms.tsx';
 import { BusinessInsights } from '../workspace/insights.tsx';
 import { Shell } from '../workspace/Shell.tsx';
@@ -8,13 +9,14 @@ import {
 } from '../workspace/widgets.tsx';
 import { DashboardProps, firstName, QuickActions } from './common.tsx';
 
-type Section = 'overview' | 'team' | 'customers' | 'vehicles';
+type Section = 'overview' | 'team' | 'customers' | 'vehicles' | 'appointments';
 
 /** The business at a glance: growth across all the owner's branches, and each branch's numbers. */
 export function OwnerDashboard({ user, onLogout, onSessionExpired }: DashboardProps) {
   const ws = useWorkspace(user, onSessionExpired, { allBranches: true });
   const [section, setSection] = useState<Section>('overview');
   const [form, setForm] = useState<FormKind | null>(null);
+  const appointments = useAppointments(ws);
   const week = startOfWeek();
   const showBranch = ws.scope === null && ws.branches.length > 1;
   const newCustomers = since(ws.customers, week);
@@ -33,6 +35,7 @@ export function OwnerDashboard({ user, onLogout, onSessionExpired }: DashboardPr
     <Shell ws={ws} title="Owner dashboard" active={section} onSelect={setSection} onLogout={onLogout}
       sections={[
         { id: 'overview', label: 'Business' },
+        { id: 'appointments', label: 'Appointments', count: appointments.waiting },
         { id: 'team', label: 'Team', count: ws.members.length },
         { id: 'customers', label: 'Customers', count: ws.customers.length },
         { id: 'vehicles', label: 'Vehicles', count: ws.vehicles.length },
@@ -77,6 +80,12 @@ export function OwnerDashboard({ user, onLogout, onSessionExpired }: DashboardPr
         <>
           <SectionHeader title="Vehicles" subtitle={scopeLabel} action={add.vehicle && <button className="primary" onClick={() => setForm({ kind: 'vehicle' })}>+ Add vehicle</button>} />
           <VehiclesTable ws={ws} showBranch={showBranch} searchable />
+        </>
+      )}
+      {section === 'appointments' && (
+        <>
+          <SectionHeader title="Appointments" subtitle="Service bookings from the customer app. Confirm or decline: the customer is notified." />
+          <AppointmentsTable ws={ws} data={appointments} showBranch={showBranch} />
         </>
       )}
       <FormHost ws={ws} form={form} setForm={setForm} onSaved={(to) => to !== 'workshops' && setSection(to)} />

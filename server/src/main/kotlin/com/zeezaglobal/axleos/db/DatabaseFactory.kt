@@ -21,7 +21,7 @@ class AppDatabase(config: DatabaseConfig) {
             SchemaUtils.createMissingTablesAndColumns(
                 Users, Branches, UserBranches, RefreshTokens, Customers, Vehicles,
                 CustomerAccounts, EmailCodes, CustomerRefreshTokens, DeviceTokens, CustomerNotifications,
-                StaffDeviceTokens, Jobs, JobVideos, Quotes,
+                StaffDeviceTokens, Jobs, JobVideos, Quotes, Appointments,
             )
         }
     }

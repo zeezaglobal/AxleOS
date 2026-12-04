@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AppointmentsTable, useAppointments } from '../workspace/appointments.tsx';
 import { FormHost, FormKind } from '../workspace/forms.tsx';
 import { Shell } from '../workspace/Shell.tsx';
 import { since, startOfToday, startOfWeek, useWorkspace } from '../workspace/useWorkspace.ts';
@@ -7,13 +8,14 @@ import {
 } from '../workspace/widgets.tsx';
 import { DashboardProps, firstName, QuickActions } from './common.tsx';
 
-type Section = 'today' | 'team' | 'customers' | 'vehicles';
+type Section = 'today' | 'team' | 'customers' | 'vehicles' | 'appointments';
 
 /** Running one branch day to day: today's work, this week, and who's on the team. */
 export function ManagerDashboard({ user, onLogout, onSessionExpired }: DashboardProps) {
   const ws = useWorkspace(user, onSessionExpired, { allBranches: false });
   const [section, setSection] = useState<Section>('today');
   const [form, setForm] = useState<FormKind | null>(null);
+  const appointments = useAppointments(ws);
   const today = startOfToday();
   const week = startOfWeek();
   const vehiclesToday = since(ws.vehicles, today);
@@ -23,6 +25,7 @@ export function ManagerDashboard({ user, onLogout, onSessionExpired }: Dashboard
     <Shell ws={ws} title="Branch manager" active={section} onSelect={setSection} onLogout={onLogout}
       sections={[
         { id: 'today', label: 'Today' },
+        { id: 'appointments', label: 'Appointments', count: appointments.waiting },
         { id: 'team', label: 'Team', count: ws.members.length },
         { id: 'customers', label: 'Customers', count: ws.customers.length },
         { id: 'vehicles', label: 'Vehicles', count: ws.vehicles.length },
@@ -68,6 +71,12 @@ export function ManagerDashboard({ user, onLogout, onSessionExpired }: Dashboard
           <SectionHeader title="Vehicles" subtitle={branch}
             action={ws.can('VEHICLE_CREATE') && <button className="primary" onClick={() => setForm({ kind: 'vehicle' })}>+ Add vehicle</button>} />
           <VehiclesTable ws={ws} showBranch={false} searchable />
+        </>
+      )}
+      {section === 'appointments' && (
+        <>
+          <SectionHeader title="Appointments" subtitle="Service bookings from the customer app. Confirm or decline: the customer is notified." />
+          <AppointmentsTable ws={ws} data={appointments} showBranch={false} />
         </>
       )}
       <FormHost ws={ws} form={form} setForm={setForm} onSaved={(to) => to !== 'workshops' && setSection(to)} />

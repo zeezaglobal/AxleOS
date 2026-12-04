@@ -1,5 +1,7 @@
 package com.zeezaglobal.axleos.data
 
+import com.zeezaglobal.axleos.api.AppointmentDto
+import com.zeezaglobal.axleos.api.BookAppointmentRequest
 import com.zeezaglobal.axleos.api.CustomerAuthOptions
 import com.zeezaglobal.axleos.api.FirebaseSignInRequest
 import com.zeezaglobal.axleos.api.RequestCodeRequest
@@ -139,6 +141,14 @@ class CustomerApi(private val baseUrl: String) {
     suspend fun markNotificationsRead(accessToken: String) {
         client.post("$baseUrl/customer/notifications/read") { bearerAuth(accessToken) }.bodyOrThrow<Unit>()
     }
+
+    suspend fun appointments(accessToken: String): List<AppointmentDto> = get("/customer/appointments", accessToken)
+
+    suspend fun bookAppointment(accessToken: String, request: BookAppointmentRequest): AppointmentDto =
+        post("/customer/appointments", request, accessToken).bodyOrThrow()
+
+    suspend fun cancelAppointment(accessToken: String, id: String): AppointmentDto =
+        client.post("$baseUrl/customer/appointments/$id/cancel") { bearerAuth(accessToken) }.bodyOrThrow()
 
     fun close() = client.close()
 

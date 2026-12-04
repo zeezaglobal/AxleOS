@@ -2,6 +2,9 @@ package com.zeezaglobal.axleos.customer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.zeezaglobal.axleos.api.AppointmentDto
+import com.zeezaglobal.axleos.api.AppointmentStatus
+import com.zeezaglobal.axleos.api.BookAppointmentRequest
 import com.zeezaglobal.axleos.api.CustomerJobView
 import com.zeezaglobal.axleos.api.CustomerNotificationDto
 import com.zeezaglobal.axleos.api.CustomerProfile
@@ -58,12 +61,30 @@ sealed interface CustomerScreen {
         val showingInbox: Boolean = false,
         /** A job is open over the vehicles. */
         val openJobId: String? = null,
+        /** Upcoming service appointments (including cancelled and declined ones), soonest first. */
+        val appointments: List<AppointmentDto> = emptyList(),
+        /** Booking the next service for this vehicle, over the vehicles. */
+        val bookingVehicleId: String? = null,
+        /** A short confirmation shown on the vehicles list, e.g. after booking. */
+        val notice: String? = null,
     ) : CustomerScreen {
         val unread: Int get() = notifications.count { !it.read }
         val openJob: CustomerJobView? get() = openJobId?.let { id -> jobs.firstOrNull { it.id == id } }
 
         /** The vehicle's current (most recent) job. */
         fun jobFor(vehicleId: String): CustomerJobView? = jobs.firstOrNull { it.vehicleId == vehicleId }
+
+        /** The vehicle's requested or confirmed appointment, if any. */
+        fun appointmentFor(vehicleId: String): AppointmentDto? =
+            appointments.firstOrNull { it.vehicleId == vehicleId && it.status.isActive }
+
+        /** The workshop's latest decline for this vehicle, while there's nothing booked in its place. */
+        fun declinedFor(vehicleId: String): AppointmentDto? =
+            if (appointmentFor(vehicleId) != null) null
+            else appointments.filter { it.vehicleId == vehicleId && it.status == AppointmentStatus.DECLINED }
+                .maxByOrNull { it.updatedAt }
+
+        val bookingVehicle: MyVehicleDto? get() = bookingVehicleId?.let { id -> vehicles.firstOrNull { it.id == id } }
     }
 }
 
@@ -311,10 +332,20 @@ class CustomerViewModel(
                 val vehicles = session.vehicles()
                 val notifications = session.notifications()
                 val jobs = session.jobs()
+                // A server from before appointments has no such endpoint: show none rather than failing.
+                val appointments = try {
+                    session.appointments()
+                } catch (e: ApiException) {
+                    if (e.status != 404) throw e
+                    emptyList()
+                }
                 _state.update { state ->
                     val current = state.screen as? CustomerScreen.Home ?: return@update state
                     state.copy(
-                        screen = current.copy(profile = profile, vehicles = vehicles, notifications = notifications, jobs = jobs, loading = false),
+                        screen = current.copy(
+                            profile = profile, vehicles = vehicles, notifications = notifications, jobs = jobs,
+                            appointments = appointments, loading = false,
+                        ),
                     )
                 }
                 if (home.showingInbox) markRead()
@@ -370,6 +401,67 @@ class CustomerViewModel(
                 )
             }
         }
+    }
+
+    /** Opens the form to book [vehicleId]'s next service. */
+    fun startBooking(vehicleId: String) {
+        val home = _state.value.screen as? CustomerScreen.Home ?: return
+        _state.update { it.copy(screen = home.copy(bookingVehicleId = vehicleId, openJobId = null, showingInbox = false, notice = null), error = null) }
+    }
+
+    fun closeBooking() {
+        val home = _state.value.screen as? CustomerScreen.Home ?: return
+        _state.update { it.copy(screen = home.copy(bookingVehicleId = null), error = null) }
+    }
+
+    /** Asks the workshop for [date] ("yyyy-MM-dd") at [time] ("HH:mm"). */
+    fun bookAppointment(date: String?, time: String?, note: String) {
+        val home = _state.value.screen as? CustomerScreen.Home ?: return
+        val vehicleId = home.bookingVehicleId ?: return
+        val error = when {
+            date == null -> "Pick a day"
+            time == null -> "Pick a time"
+            else -> null
+        }
+        if (error != null) {
+            _state.update { it.copy(error = error) }
+            return
+        }
+        submit {
+            val booked = session.bookAppointment(BookAppointmentRequest(vehicleId, date!!, time!!, note.trim()))
+            _state.update { state ->
+                val current = state.screen as? CustomerScreen.Home ?: return@update state.copy(busy = false)
+                state.copy(
+                    busy = false,
+                    screen = current.copy(
+                        appointments = (current.appointments + booked).sortedWith(compareBy({ it.date }, { it.time })),
+                        bookingVehicleId = null,
+                        notice = "Requested. ${booked.workshopName.ifBlank { "Your workshop" }} will confirm the time.",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun cancelAppointment(id: String) {
+        submit {
+            val cancelled = session.cancelAppointment(id)
+            _state.update { state ->
+                val current = state.screen as? CustomerScreen.Home ?: return@update state.copy(busy = false)
+                state.copy(
+                    busy = false,
+                    screen = current.copy(
+                        appointments = current.appointments.map { if (it.id == cancelled.id) cancelled else it },
+                        notice = "Appointment cancelled.",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun dismissNotice() {
+        val home = _state.value.screen as? CustomerScreen.Home ?: return
+        _state.update { it.copy(screen = home.copy(notice = null)) }
     }
 
     /** Opens the notifications list; everything in it counts as read from then on. */

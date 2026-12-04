@@ -210,3 +210,24 @@ object Quotes : Table("quotes") {
 
     override val primaryKey = PrimaryKey(id)
 }
+
+/** A day and time the customer asked for a vehicle's next service (see api/Appointments.kt). */
+object Appointments : Table("appointments") {
+    val id = varchar("id", 36)
+    val branchId = varchar("branch_id", 36).references(Branches.id, onDelete = ReferenceOption.CASCADE).index()
+    val vehicleId = varchar("vehicle_id", 36).references(Vehicles.id, onDelete = ReferenceOption.CASCADE).index()
+    /** The phone number or email the customer signed in with when booking. */
+    val customerKey = varchar("customer_key", 254)
+    /** "yyyy-MM-dd", the workshop's local day. Sorts as text. */
+    val date = varchar("date", 10).index()
+    /** "HH:mm". */
+    val time = varchar("time", 5)
+    val note = varchar("note", 500).default("")
+    /** An [com.zeezaglobal.axleos.api.AppointmentStatus] name. */
+    val status = varchar("status", 16)
+    val staffNote = varchar("staff_note", 300).default("")
+    val createdAt = long("created_at")
+    val updatedAt = long("updated_at")
+
+    override val primaryKey = PrimaryKey(id)
+}

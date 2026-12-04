@@ -196,6 +196,36 @@ export interface CustomerJobView {
   updatedAt: number;
 }
 
+// ---- Service appointments (sharedLogic api/Appointments.kt) ----
+
+export type AppointmentStatus = 'REQUESTED' | 'CONFIRMED' | 'DECLINED' | 'CANCELLED';
+
+export const APPOINTMENT_STATUS_LABELS: Record<AppointmentStatus, string> = {
+  REQUESTED: 'Requested',
+  CONFIRMED: 'Confirmed',
+  DECLINED: 'Declined',
+  CANCELLED: 'Cancelled by customer',
+};
+
+/** A customer's request for a vehicle's next service. date is "yyyy-MM-dd" and time "HH:mm", the workshop's local time. */
+export interface Appointment {
+  id: string;
+  branchId: string;
+  workshopName: string;
+  vehicleId: string;
+  registrationNumber: string;
+  vehicleName: string;
+  customerName: string;
+  customerPhone: string;
+  date: string;
+  time: string;
+  note: string;
+  status: AppointmentStatus;
+  staffNote: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface MechanicOption { id: string; name: string; branchIds: string[] }
 
 /** The server path of a video, as a URL this page can load. */
@@ -366,6 +396,11 @@ export const api = {
   mechanics: (branchId?: string | null) => authed<MechanicOption[]>('GET', '/jobs/mechanics' + q(branchId)),
   /** Puts the mechanic on the vehicle's open job (or opens one). The mechanic gets a push. */
   assignMechanic: (vehicleId: string, mechanicId: string) => authed<Job>('POST', '/jobs', { vehicleId, mechanicId }),
+  /** Upcoming appointments customers booked from the app, soonest first. */
+  appointments: (branchId?: string | null) => authed<Appointment[]>('GET', '/appointments' + q(branchId)),
+  /** Confirms or declines a requested appointment; the customer gets a notification. */
+  updateAppointment: (id: string, status: 'CONFIRMED' | 'DECLINED', note: string) =>
+    authed<Appointment>('POST', `/appointments/${encodeURIComponent(id)}/status`, { status, note }),
   /** Pushes a message to every customer of one branch (or all the sender's branches when branchId is null). */
   announce: (request: { title: string; body: string; branchId: string | null }) =>
     authed<AnnouncementResult>('POST', '/notifications/announcements', request),

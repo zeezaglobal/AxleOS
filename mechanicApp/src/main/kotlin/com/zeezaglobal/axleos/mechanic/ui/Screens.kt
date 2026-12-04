@@ -312,7 +312,8 @@ private fun Videos(videos: List<JobVideoDto>, onWatch: (JobVideoDto) -> Unit) {
 private fun UploadProgress(upload: Upload) {
     TeslaCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Uploading ${upload.kind.displayName.lowercase()} video… ${(upload.progress * 100).toInt()}%")
+            val action = if (upload.compressing) "Compressing" else "Uploading"
+            Text("$action ${upload.kind.displayName.lowercase()} video… ${(upload.progress * 100).toInt()}%")
             LinearProgressIndicator(progress = { upload.progress }, modifier = Modifier.fillMaxWidth())
         }
     }

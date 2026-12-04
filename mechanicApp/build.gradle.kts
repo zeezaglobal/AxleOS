@@ -34,6 +34,10 @@ dependencies {
     implementation(libs.ktor.serializationKotlinxJson)
     implementation(project.dependencies.platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+    // Shrinks recordings to 720p on the phone before upload.
+    implementation(libs.media3.transformer)
+    implementation(libs.media3.effect)
+    implementation(libs.media3.common)
 }
 
 android {

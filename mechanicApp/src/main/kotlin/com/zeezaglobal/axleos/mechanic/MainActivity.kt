@@ -68,12 +68,20 @@ class MainActivity : ComponentActivity() {
                     file.delete()
                     return@rememberLauncherForActivityResult
                 }
-                val source = Recordings.source(context, file, result.data)
-                if (source == null) {
+                val input = Recordings.input(context, file, result.data)
+                if (input == null) {
                     file.delete()
                     Toast.makeText(context, "The camera didn't return a video. Try again.", Toast.LENGTH_LONG).show()
                 } else {
-                    vm.upload(target.first, VideoKind.valueOf(target.second), source) { file.delete() }
+                    val compressed = Recordings.newFile(context)
+                    vm.upload(
+                        target.first,
+                        VideoKind.valueOf(target.second),
+                        prepare = { progress -> Recordings.compressed(context, input, compressed, progress) },
+                    ) {
+                        file.delete()
+                        compressed.delete()
+                    }
                 }
             }
 

@@ -28,8 +28,8 @@ sealed interface Screen {
     data class Job(val id: String) : Screen
 }
 
-/** A video on its way to the server. */
-data class Upload(val jobId: String, val kind: VideoKind, val progress: Float)
+/** A video on its way to the server: first shrunk on the phone ([compressing]), then sent. */
+data class Upload(val jobId: String, val kind: VideoKind, val progress: Float, val compressing: Boolean = false)
 
 data class MechanicState(
     val screen: Screen = Screen.Starting,
@@ -107,12 +107,17 @@ class MechanicViewModel(
 
     fun dismissMessages() = _state.update { it.copy(error = null, notice = null) }
 
-    /** Uploads a recording. It reaches the customer with the next step the mechanic sends. */
-    fun upload(jobId: String, kind: VideoKind, video: VideoSource, cleanUp: () -> Unit) {
+    /**
+     * Uploads a recording. It reaches the customer with the next step the mechanic sends.
+     * [prepare] makes the file to send (shrinking it to 720p), reporting 0..1 as it goes.
+     */
+    fun upload(jobId: String, kind: VideoKind, prepare: suspend (progress: (Float) -> Unit) -> VideoSource, cleanUp: () -> Unit) {
         if (_state.value.upload != null) return
-        _state.update { it.copy(upload = Upload(jobId, kind, 0f), error = null, notice = null) }
+        _state.update { it.copy(upload = Upload(jobId, kind, 0f, compressing = true), error = null, notice = null) }
         viewModelScope.launch {
             try {
+                val video = prepare { p -> _state.update { it.copy(upload = it.upload?.copy(progress = p)) } }
+                _state.update { it.copy(upload = it.upload?.copy(progress = 0f, compressing = false)) }
                 session.authorized { token ->
                     api.upload(token, jobId, kind, video) { p -> _state.update { it.copy(upload = it.upload?.copy(progress = p)) } }
                 }

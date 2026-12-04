@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7-labs
 # Builds both deployable images from one Gradle pass:
 #   docker build -f deploy/Dockerfile --target server -t axleos-server .
 #   docker build -f deploy/Dockerfile --target web    -t axleos-web .
@@ -6,13 +7,16 @@
 # ---- 1. Gradle: Ktor server distribution + sharedLogic JS library ----
 FROM eclipse-temurin:21-jdk AS gradle
 WORKDIR /src
-COPY . .
+# Leave the web app out: a web-only change then reuses the cached Gradle step instead of
+# recompiling Kotlin (about 5 minutes on the 1-CPU build server).
+COPY --exclude=webApp --exclude=Jenkinsfile --exclude=deploy . .
 # Low memory settings: the build server has 1 CPU and ~4 GB RAM.
 # The Gradle cache lives in a BuildKit cache mount, so dependencies, Node and Yarn
-# downloaded by the Kotlin/JS plugin are reused between builds.
+# downloaded by the Kotlin/JS plugin are reused between builds. --build-cache stores task
+# outputs there too, so a module whose code didn't change isn't compiled again.
 RUN --mount=type=cache,target=/root/.gradle \
     sed -i 's/\r$//' gradlew && chmod +x gradlew && \
-    ./gradlew --no-daemon --no-configuration-cache --console=plain \
+    ./gradlew --no-daemon --no-configuration-cache --build-cache --console=plain \
       -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
       -Pkotlin.compiler.execution.strategy=in-process \
       -Dorg.gradle.workers.max=1 \

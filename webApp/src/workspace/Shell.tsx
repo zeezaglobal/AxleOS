@@ -1,11 +1,11 @@
 import { ReactNode } from 'react';
-import { com } from 'sharedLogic';
+import { APP_VERSION as SHARED_APP_VERSION } from 'sharedLogic';
 import { ROLE_NAMES } from '../api.ts';
 import { EmptyState } from '../components/ui.tsx';
 import { Workspace } from './useWorkspace.ts';
 
 // The one version every AxleOS app shows — sharedLogic's APP_VERSION, same as Android and iOS.
-const APP_VERSION = com.zeezaglobal.axleos.APP_VERSION;
+const APP_VERSION = SHARED_APP_VERSION.get();
 
 export interface Section<T extends string> {
   id: T;

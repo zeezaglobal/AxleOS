@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zeezaglobal.axleos.APP_VERSION
 import com.zeezaglobal.axleos.api.CustomerJobView
 import com.zeezaglobal.axleos.api.CustomerNotificationDto
 import com.zeezaglobal.axleos.api.JobStage
@@ -190,6 +191,13 @@ private fun SignInScreen(
             Text("New here? Create an account")
         }
         SecondaryButton("Use mobile number instead", busy, onClick = onPhone)
+        Text(
+            text = "Version $APP_VERSION",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

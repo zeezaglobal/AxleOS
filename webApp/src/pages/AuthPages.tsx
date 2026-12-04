@@ -6,7 +6,7 @@ function AuthCard(props: { title: string; subtitle: string; children: ReactNode 
   return (
     <main className="auth">
       <div className="auth-card">
-        <div className="brand">AxleOS</div>
+        <div className="brand"><img src="/axleos-icon.png" alt="" className="brand-icon" />AxleOS</div>
         <h1>{props.title}</h1>
         <p className="muted">{props.subtitle}</p>
         {props.children}

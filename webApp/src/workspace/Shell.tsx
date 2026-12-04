@@ -1,7 +1,11 @@
 import { ReactNode } from 'react';
+import { com } from 'sharedLogic';
 import { ROLE_NAMES } from '../api.ts';
 import { EmptyState } from '../components/ui.tsx';
 import { Workspace } from './useWorkspace.ts';
+
+// The one version every AxleOS app shows — sharedLogic's APP_VERSION, same as Android and iOS.
+const APP_VERSION = com.zeezaglobal.axleos.APP_VERSION;
 
 export interface Section<T extends string> {
   id: T;
@@ -24,7 +28,7 @@ export function Shell<T extends string>(props: {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">AxleOS</div>
+        <div className="brand"><img src="/axleos-icon.png" alt="" className="brand-icon" />AxleOS <span className="muted small">v{APP_VERSION}</span></div>
         <div className="dash-title">{props.title}</div>
         {ws.multiBranch ? (
           <select
@@ -76,7 +80,10 @@ export function Shell<T extends string>(props: {
             {ws.user.role === 'SUPER_ADMIN' ? 'Add the first workshop to get started.' : 'Ask your owner to add you to a branch.'}
           </EmptyState>
         ) : null}
-        {props.children}
+        {/* Keyed by section, so switching sections replays the fade-in. */}
+        <div key={props.active} className="section-fade">
+          {props.children}
+        </div>
       </main>
     </div>
   );

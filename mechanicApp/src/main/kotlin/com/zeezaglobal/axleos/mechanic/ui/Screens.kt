@@ -40,7 +40,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.zeezaglobal.axleos.APP_VERSION
 import com.zeezaglobal.axleos.api.JobDto
 import com.zeezaglobal.axleos.api.JobStage
 import com.zeezaglobal.axleos.api.JobVideoDto
@@ -76,6 +78,13 @@ fun SignInScreen(busy: Boolean, error: String?, onSignIn: (String, String) -> Un
         ErrorText(error)
         Spacer(Modifier.height(8.dp))
         PrimaryButton(if (busy) "Signing in…" else "Sign in", busy = busy) { onSignIn(email, password) }
+        Text(
+            text = "Version $APP_VERSION",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

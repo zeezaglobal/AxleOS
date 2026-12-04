@@ -10,10 +10,13 @@ import com.zeezaglobal.axleos.auth.TokenService
 import com.zeezaglobal.axleos.branches.BranchRepository
 import com.zeezaglobal.axleos.customers.CustomerRepository
 import com.zeezaglobal.axleos.db.AppDatabase
+import com.zeezaglobal.axleos.plugins.ServiceUnavailable
 import com.zeezaglobal.axleos.plugins.TooManyRequests
 import com.zeezaglobal.axleos.plugins.Unauthorized
 import com.zeezaglobal.axleos.plugins.Validation
 import com.zeezaglobal.axleos.vehicles.VehicleRepository
+import kotlinx.coroutines.CancellationException
+import org.slf4j.LoggerFactory
 import java.security.MessageDigest
 import java.security.SecureRandom
 
@@ -33,6 +36,7 @@ class CustomerAppService(
     private val countryCode: String,
 ) {
     private val random = SecureRandom()
+    private val log = LoggerFactory.getLogger(CustomerAppService::class.java)
 
     /** Sends a code whether or not any workshop has this number, so it can't be used to look people up. */
     suspend fun requestCode(request: RequestCodeRequest) = sendCode(phone(request.phone))
@@ -51,7 +55,16 @@ class CustomerAppService(
             }
         }
         if (!sent) throw TooManyRequests("Wait ${RESEND_AFTER_MS / 1000} seconds before asking for another code")
-        sms.send(phone, "Your AxleOS code is $code. It expires in ${CODE_TTL_MS / 60_000} minutes. Don't share it.")
+        try {
+            sms.send(phone, SmsMessage.LoginCode(code, minutes = (CODE_TTL_MS / 60_000).toInt()))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.error("Couldn't send the sign-in code", e)
+            // The code never arrived, so don't make the customer wait out the resend limit.
+            db.query { codes.delete(phone) }
+            throw ServiceUnavailable("We couldn't send the code. Please try again in a minute.")
+        }
     }
 
     suspend fun verify(request: VerifyCodeRequest): CustomerTokenResponse {

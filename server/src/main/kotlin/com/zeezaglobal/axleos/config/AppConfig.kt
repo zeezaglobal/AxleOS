@@ -28,6 +28,8 @@ data class AppConfig(
     val maxVideoBytes: Long = 300L * 1024 * 1024,
     /** Development: also deliver every SMS to running Android emulators. */
     val smsToEmulator: Boolean = false,
+    /** MSG91 SMS settings. Null: texts are only logged (or sent to emulators in development). */
+    val msg91: Msg91Config? = null,
 ) {
     companion object {
         private val log = LoggerFactory.getLogger(AppConfig::class.java)
@@ -45,6 +47,9 @@ data class AppConfig(
          * - FIREBASE_CREDENTIALS: path to the Firebase service-account JSON, for push notifications.
          * - MEDIA_DIR: where videos are stored, default ./data/media.
          * - PUBLIC_WEB_URL: the web portal's address, used in links sent to customers.
+         * - MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID: send texts through MSG91 (both required to turn it on).
+         *   MSG91_JOB_TEMPLATE_ID: optional template for job-update texts with the customer's link.
+         *   MSG91_SHORT_URL: "false" to send job links as they are (default: MSG91 shortens them).
          * - SMS_TO_EMULATOR: "true" to also deliver every SMS to running Android emulators
          *   (development only; ADB_PATH overrides where adb is).
          */
@@ -75,6 +80,21 @@ data class AppConfig(
                 publicWebUrl = env("PUBLIC_WEB_URL")?.takeIf { it.isNotBlank() }?.trimEnd('/') ?: "http://localhost:5173",
                 defaultCountryCode = env("DEFAULT_COUNTRY_CODE")?.trim()?.removePrefix("+")?.takeIf { it.isNotEmpty() } ?: "91",
                 smsToEmulator = env("SMS_TO_EMULATOR").equals("true", ignoreCase = true),
+                msg91 = msg91FromEnv(env),
+            )
+        }
+
+        private fun msg91FromEnv(env: (String) -> String?): Msg91Config? {
+            fun value(name: String) = env(name)?.trim()?.takeIf { it.isNotEmpty() }
+            val authKey = value("MSG91_AUTH_KEY") ?: return null
+            val otpTemplate = requireNotNull(value("MSG91_OTP_TEMPLATE_ID")) {
+                "MSG91_AUTH_KEY is set, so MSG91_OTP_TEMPLATE_ID must be set too"
+            }
+            return Msg91Config(
+                authKey = authKey,
+                otpTemplateId = otpTemplate,
+                jobTemplateId = value("MSG91_JOB_TEMPLATE_ID"),
+                shortUrl = !env("MSG91_SHORT_URL").equals("false", ignoreCase = true),
             )
         }
 
@@ -99,6 +119,17 @@ data class DatabaseConfig(
     val user: String,
     val password: String,
 )
+
+/** MSG91 account and DLT-approved template ids; see Msg91SmsSender for the template variables. */
+data class Msg91Config(
+    val authKey: String,
+    val otpTemplateId: String,
+    val jobTemplateId: String? = null,
+    val shortUrl: Boolean = true,
+    val baseUrl: String = "https://control.msg91.com",
+) {
+    override fun toString() = "Msg91Config(otpTemplateId=$otpTemplateId, jobTemplateId=$jobTemplateId, shortUrl=$shortUrl)"
+}
 
 data class BootstrapAdmin(
     val email: String,

@@ -14,6 +14,7 @@ import com.zeezaglobal.axleos.customerapp.CustomerAppService
 import com.zeezaglobal.axleos.customerapp.CustomerRefreshTokenRepository
 import com.zeezaglobal.axleos.customerapp.EmulatorSmsSender
 import com.zeezaglobal.axleos.customerapp.LogSmsSender
+import com.zeezaglobal.axleos.customerapp.Msg91SmsSender
 import com.zeezaglobal.axleos.customerapp.PhoneCodeRepository
 import com.zeezaglobal.axleos.customerapp.SmsSender
 import com.zeezaglobal.axleos.customerapp.customerAppRoutes
@@ -63,13 +64,14 @@ val AppJson = Json {
 }
 
 /**
- * @param sms how codes and links reach customers; the default only logs them (and with
- *   SMS_TO_EMULATOR=true also delivers them to running Android emulators).
+ * @param sms how codes and links reach customers: MSG91 when MSG91_AUTH_KEY is set; otherwise only
+ *   logged (and with SMS_TO_EMULATOR=true also delivered to running Android emulators).
  * @param push how notifications reach the customer app; Firebase when FIREBASE_CREDENTIALS is set, else only logged.
  */
 fun Application.module(
     config: AppConfig = AppConfig.fromEnv(),
-    sms: SmsSender = if (config.smsToEmulator) EmulatorSmsSender() else LogSmsSender(),
+    sms: SmsSender = config.msg91?.let(::Msg91SmsSender)
+        ?: if (config.smsToEmulator) EmulatorSmsSender() else LogSmsSender(),
     push: PushSender = config.firebaseCredentialsPath?.let(::FcmPushSender) ?: LogPushSender(),
 ) {
     val db = AppDatabase(config.database)

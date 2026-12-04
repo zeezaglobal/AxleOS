@@ -21,6 +21,7 @@ class NotFound(message: String = "Not found") : ApiException(HttpStatusCode.NotF
 class Conflict(message: String) : ApiException(HttpStatusCode.Conflict, "conflict", message)
 class PayloadTooLarge(message: String) : ApiException(HttpStatusCode.PayloadTooLarge, "payload_too_large", message)
 class TooManyRequests(message: String) : ApiException(HttpStatusCode.TooManyRequests, "too_many_requests", message)
+class ServiceUnavailable(message: String) : ApiException(HttpStatusCode.ServiceUnavailable, "service_unavailable", message)
 
 fun Application.configureErrorHandling() {
     install(StatusPages) {

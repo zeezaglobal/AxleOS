@@ -24,6 +24,7 @@ import com.zeezaglobal.axleos.auth.require
 import com.zeezaglobal.axleos.auth.requireBranchAccess
 import com.zeezaglobal.axleos.branches.BranchRepository
 import com.zeezaglobal.axleos.customerapp.CustomerAppService
+import com.zeezaglobal.axleos.customerapp.SmsMessage
 import com.zeezaglobal.axleos.customerapp.SmsSender
 import com.zeezaglobal.axleos.customers.CustomerRepository
 import com.zeezaglobal.axleos.db.AppDatabase
@@ -315,7 +316,7 @@ class JobService(
             extra = mapOf("jobId" to job.id, "link" to job.customerLink),
         )
         try {
-            sms.send(job.customerPhone, "AxleOS: $title. $body")
+            sms.send(job.customerPhone, SmsMessage.JobUpdate(title, body, job.customerLink))
         } catch (e: Exception) {
             log.warn("SMS to the customer failed for job {}", job.id, e)
         }

@@ -61,8 +61,8 @@ Use the run configurations provided by the run widget in your IDE's toolbar. You
   `SERVER_URL` in [MainViewController.kt](./sharedUI/src/iosMain/kotlin/com/zeezaglobal/axleos/MainViewController.kt)
   to your Mac's Wi-Fi address.
 - Android app on a phone: run `adb reverse tcp:8080 tcp:8080` so the phone reaches the server at `localhost`.
-- Customer sign-in codes: until an SMS provider is plugged in (`SmsSender` in the server), codes are
-  written to the server log instead of being texted.
+- Customer sign-in codes: without MSG91 settings (see [SMS](#sms-msg91)), codes are written to the
+  server log instead of being texted.
 
 ### Authentication and roles
 
@@ -92,6 +92,9 @@ Set these environment variables for anything beyond local development:
 | `SUPERADMIN_EMAIL` | `admin@axleos.local` |
 | `SUPERADMIN_PASSWORD` | generated and printed in the log once |
 | `FIREBASE_CREDENTIALS` | path to a Firebase service-account JSON; without it pushes are only logged |
+| `MSG91_AUTH_KEY`, `MSG91_OTP_TEMPLATE_ID` | unset: texts are only logged. Both set: codes are texted through MSG91 (see [SMS](#sms-msg91)) |
+| `MSG91_JOB_TEMPLATE_ID` | unset: job-update texts are only logged (push and inbox still work) |
+| `MSG91_SHORT_URL` | on; `false` sends job links unshortened |
 | `SMS_TO_EMULATOR` | off; `true` also delivers every SMS (codes, job links) to running Android emulators via adb (`ADB_PATH` if adb isn't in the Android SDK) |
 
 Endpoints: `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/change-password`,
@@ -99,6 +102,28 @@ Endpoints: `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`
 `/branches` (GET, POST, `GET/PATCH /branches/{id}`), `/customers` (GET `?branchId=`, POST,
 `GET /customers/{id}`) and `/vehicles` (GET `?branchId=` or `?customerId=`, POST, `GET /vehicles/{id}`).
 All except register, login, refresh and logout need `Authorization: Bearer <accessToken>`.
+
+### SMS (MSG91)
+
+The server texts customers their sign-in code (customer app and the job link page) and job
+updates with their link. In production it sends them through [MSG91](https://msg91.com)'s Flow API
+([Msg91SmsSender](./server/src/main/kotlin/com/zeezaglobal/axleos/customerapp/Msg91SmsSender.kt)).
+Texts to Indian numbers only deliver on DLT-approved templates, so set up DLT first:
+
+1. Register on a DLT portal (Jio, Airtel, Vodafone Idea, ...) as a business: your entity, a 6-letter
+   sender ID (header, e.g. `AXLEOS`) and two templates. Variables are `{#var#}` there:
+   - Sign-in code (Service Implicit): `Your AxleOS code is {#var#}. It expires in {#var#} minutes. Don't share it.`
+   - Job update (Service Explicit or Implicit): `AxleOS: {#var#}. Details: {#var#}`
+2. In MSG91, add the sender ID and your DLT entity ID, then create the two templates with the same
+   text and the DLT template IDs. Use these variable names, which the server fills in:
+   - Sign-in code: `##otp##` and `##minutes##`
+   - Job update: `##title##` (cut to 30 characters) and `##link##` (MSG91 shortens it unless
+     `MSG91_SHORT_URL=false`; whitelist the short-link domain in DLT if your operator asks)
+3. Set `MSG91_AUTH_KEY` (MSG91 → API → Auth key), `MSG91_OTP_TEMPLATE_ID` and
+   `MSG91_JOB_TEMPLATE_ID` (MSG91 template IDs) and restart the server.
+
+If a sign-in code can't be sent, the customer sees "We couldn't send the code" and can ask again
+right away; MSG91's reason is in the server log.
 
 ### Push notifications
 

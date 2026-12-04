@@ -21,7 +21,7 @@ class EmulatorSmsSender(
     private val log = LoggerFactory.getLogger(EmulatorSmsSender::class.java)
     private val fallback = LogSmsSender()
 
-    override suspend fun send(phone: String, message: String) {
+    override suspend fun send(phone: String, message: SmsMessage) {
         fallback.send(phone, message)
         withContext(Dispatchers.IO) {
             try {
@@ -32,7 +32,7 @@ class EmulatorSmsSender(
                 }
                 // The emulator console reads one command per line, so a newline in the text
                 // would start a new console command.
-                val text = message.replace(Regex("[\\p{Cntrl}]+"), " ").trim()
+                val text = message.text.replace(Regex("[\\p{Cntrl}]+"), " ").trim()
                 for (serial in emulators) {
                     val (code, out) = run(listOf(adb, "-s", serial, "emu", "sms", "send", sender, text))
                     if (code == 0 && out.contains("OK")) log.info("[SMS emulator] delivered to {} (for {})", serial, phone)

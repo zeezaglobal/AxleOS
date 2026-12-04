@@ -31,9 +31,9 @@ import kotlin.test.assertTrue
 internal class FakeSms : SmsSender {
     val codes = mutableMapOf<String, String>()
     val messages = mutableListOf<Pair<String, String>>()
-    override suspend fun send(phone: String, message: String) {
-        messages += phone to message
-        Regex("code is (\\d{6})").find(message)?.let { codes[phone] = it.groupValues[1] }
+    override suspend fun send(phone: String, message: SmsMessage) {
+        messages += phone to message.text
+        if (message is SmsMessage.LoginCode) codes[phone] = message.code
     }
 }
 
@@ -141,6 +141,23 @@ class CustomerAppTest {
             // Replaying the old token looks like theft: it fails and the new one stops working too.
             assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/refresh", RefreshRequest(first.refreshToken)).status)
             assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/refresh", RefreshRequest(renewed.refreshToken)).status)
+        }
+    }
+
+    @Test
+    fun aCodeThatCantBeSentCanBeRequestedAgainRightAway() {
+        var down = true
+        val sms = FakeSms()
+        val flaky = SmsSender { phone, message -> if (down) error("SMS provider is down") else sms.send(phone, message) }
+        authTest(sms = flaky) { client ->
+            val failed = client.postJson("/customer-auth/request-code", RequestCodeRequest("9847012345"))
+            assertEquals(HttpStatusCode.ServiceUnavailable, failed.status, failed.bodyAsText())
+            assertTrue("try again" in failed.bodyAsText(), failed.bodyAsText())
+
+            // No 30-second wait: the failed code was discarded.
+            down = false
+            assertEquals(HttpStatusCode.NoContent, client.postJson("/customer-auth/request-code", RequestCodeRequest("9847012345")).status)
+            assertEquals(1, sms.codes.size)
         }
     }
 }

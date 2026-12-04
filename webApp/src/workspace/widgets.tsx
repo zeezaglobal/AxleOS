@@ -1,7 +1,7 @@
 import { ReactNode, useMemo, useState } from 'react';
 import { canResetPassword, Customer, formatRupees, Job, JOB_STAGE_LABELS, Role, ROLE_NAMES, statusLabel, User, Vehicle, VehicleStatus } from '../api.ts';
 import { EmptyState } from '../components/ui.tsx';
-import { AssignMechanic, EditCustomer, ResetPassword, UpdateStatus } from './forms.tsx';
+import { AssignMechanic, EditCustomer, ResetPassword, SetCustomerPassword, UpdateStatus } from './forms.tsx';
 import { since, startOfWeek, Workspace } from './useWorkspace.ts';
 
 const dash = <span className="muted">—</span>;
@@ -182,7 +182,9 @@ export function CustomersTable(props: {
 }) {
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Customer | null>(null);
+  const [settingPassword, setSettingPassword] = useState<Customer | null>(null);
   const canEdit = props.ws.can('CUSTOMER_CREATE');
+  const canSetPassword = props.ws.can('CUSTOMER_SET_PASSWORD');
   const matches = useMemo(() => props.ws.customers.filter((c) => matchCustomer(c, query)), [props.ws.customers, query]);
   const rows = props.limit ? matches.slice(0, props.limit) : matches;
   return (
@@ -208,6 +210,7 @@ export function CustomersTable(props: {
                 <td className="muted">{formatDate(c.createdAt)}</td>
                 <td className="right">
                   {canEdit && <button onClick={() => setEditing(c)}>{c.email ? 'Edit' : 'Add email'}</button>}
+                  {canSetPassword && c.email && <button onClick={() => setSettingPassword(c)}>App password</button>}
                   {props.onAddVehicle && <button onClick={() => props.onAddVehicle!(c.id)}>+ Vehicle</button>}
                 </td>
               </tr>
@@ -216,6 +219,7 @@ export function CustomersTable(props: {
         </table>
       )}
       {editing && <EditCustomer ws={props.ws} customer={editing} onClose={() => setEditing(null)} />}
+      {settingPassword && <SetCustomerPassword ws={props.ws} customer={settingPassword} onClose={() => setSettingPassword(null)} />}
     </>
   );
 }

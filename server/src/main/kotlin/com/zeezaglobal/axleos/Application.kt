@@ -124,11 +124,15 @@ fun Application.module(
     val branchService = BranchService(db, branches)
     val customerRepository = CustomerRepository()
     val vehicleRepository = VehicleRepository()
-    val customerService = CustomerService(db, customerRepository, branches, config.defaultCountryCode)
+    val customerAccounts = CustomerAccountRepository()
+    val customerSessions = CustomerRefreshTokenRepository()
+    val customerService = CustomerService(
+        db, customerRepository, branches, config.defaultCountryCode, hasher, customerAccounts, customerSessions,
+    )
     val notificationService = NotificationService(db, push, customerRepository, branches)
     val vehicleService = VehicleService(db, vehicleRepository, customerService, customerRepository, branches, notificationService)
     val customerAppService = CustomerAppService(
-        db, tokens, hasher, CustomerAccountRepository(), EmailCodeRepository(), CustomerRefreshTokenRepository(),
+        db, tokens, hasher, customerAccounts, EmailCodeRepository(), customerSessions,
         customerRepository, vehicleRepository, branches, email, google, sms, config.defaultCountryCode, phoneTokens,
     )
 

@@ -1,6 +1,7 @@
 package com.zeezaglobal.axleos.customers
 
 import com.zeezaglobal.axleos.api.CreateCustomerRequest
+import com.zeezaglobal.axleos.api.ResetPasswordRequest
 import com.zeezaglobal.axleos.api.UpdateCustomerRequest
 import com.zeezaglobal.axleos.auth.JWT_AUTH
 import com.zeezaglobal.axleos.auth.currentUser
@@ -19,6 +20,7 @@ import io.ktor.server.routing.route
  * POST /customers                add a customer to one of the caller's branches
  * GET  /customers/{id}
  * PATCH /customers/{id}              {name?, phone?, email?}
+ * POST /customers/{id}/password     {newPassword}: set their app password (by their email)
  */
 fun Route.customerRoutes(service: CustomerService) {
     authenticate(JWT_AUTH) {
@@ -34,6 +36,10 @@ fun Route.customerRoutes(service: CustomerService) {
             }
             patch("/{id}") {
                 call.respond(service.update(call.currentUser(), call.parameters["id"]!!, call.receive<UpdateCustomerRequest>()))
+            }
+            post("/{id}/password") {
+                service.setPassword(call.currentUser(), call.parameters["id"]!!, call.receive<ResetPasswordRequest>())
+                call.respond(HttpStatusCode.NoContent)
             }
         }
     }

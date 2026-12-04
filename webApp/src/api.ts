@@ -6,7 +6,7 @@ export type Role = 'SUPER_ADMIN' | 'BRANCH_OWNER' | 'BRANCH_MANAGER' | 'STAFF' |
 export type Permission =
   | 'BRANCH_CREATE' | 'BRANCH_READ' | 'BRANCH_UPDATE'
   | 'USER_READ' | 'USER_CREATE' | 'USER_UPDATE' | 'USER_RESET_PASSWORD'
-  | 'CUSTOMER_READ' | 'CUSTOMER_CREATE' | 'VEHICLE_READ' | 'VEHICLE_CREATE'
+  | 'CUSTOMER_READ' | 'CUSTOMER_CREATE' | 'CUSTOMER_SET_PASSWORD' | 'VEHICLE_READ' | 'VEHICLE_CREATE'
   | 'VEHICLE_UPDATE_STATUS' | 'NOTIFICATION_SEND' | 'JOB_ASSIGN' | 'JOB_WORK';
 
 /** Where a vehicle is in its visit (sharedLogic api/VehicleStatus.kt). Each change is pushed to the customer. */
@@ -353,6 +353,9 @@ export const api = {
     authed<Customer>('POST', '/customers', request),
   updateCustomer: (customerId: string, request: { name?: string; phone?: string; email?: string }) =>
     authed<Customer>('PATCH', `/customers/${encodeURIComponent(customerId)}`, request),
+  /** Sets the password the customer signs in to the app with (by their email) and signs them out everywhere. */
+  setCustomerPassword: (customerId: string, newPassword: string) =>
+    authed<void>('POST', `/customers/${encodeURIComponent(customerId)}/password`, { newPassword }),
   vehicles: (branchId?: string | null) => authed<Vehicle[]>('GET', '/vehicles' + q(branchId)),
   addVehicle: (request: { customerId: string; registrationNumber: string; make: string; model: string; year: number | null; color: string }) =>
     authed<Vehicle>('POST', '/vehicles', request),

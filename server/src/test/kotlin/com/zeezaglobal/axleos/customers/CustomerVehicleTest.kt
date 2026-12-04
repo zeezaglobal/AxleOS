@@ -4,6 +4,8 @@ import com.zeezaglobal.axleos.PASSWORD
 import com.zeezaglobal.axleos.api.CreateCustomerRequest
 import com.zeezaglobal.axleos.api.CreateVehicleRequest
 import com.zeezaglobal.axleos.api.CustomerDto
+import com.zeezaglobal.axleos.api.CustomerLoginRequest
+import com.zeezaglobal.axleos.api.ResetPasswordRequest
 import com.zeezaglobal.axleos.api.RegisterRequest
 import com.zeezaglobal.axleos.api.TokenResponse
 import com.zeezaglobal.axleos.api.UpdateCustomerRequest
@@ -141,5 +143,43 @@ class CustomerVehicleTest {
         assertEquals(HttpStatusCode.Forbidden, client.addVehicle(mechanic, CreateVehicleRequest(customerId, "KL01A1", "Tata", "Nexon")).status)
         assertEquals(HttpStatusCode.OK, client.get("/vehicles") { bearerAuth(mechanic) }.status)
         assertEquals(1, client.get("/customers") { bearerAuth(mechanic) }.body<List<CustomerDto>>().size)
+    }
+    private suspend fun HttpClient.setCustomerPassword(token: String, customerId: String, password: String): HttpResponse =
+        post("/customers/$customerId/password") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(ResetPasswordRequest(password))
+        }
+
+    private suspend fun HttpClient.customerLogin(email: String, password: String): HttpResponse =
+        post("/customer-auth/login") {
+            contentType(ContentType.Application.Json)
+            setBody(CustomerLoginRequest(email, password))
+        }
+
+    @Test
+    fun ownerAndManagerSetCustomerAppPassword() = authTest { client ->
+        val owner = client.signUp("owner@a.test", "Shop A")
+        val branchId = owner.user.branchIds.single()
+        val anu = client.addCustomer(owner.accessToken, CreateCustomerRequest(branchId, "Anu", "9847012345", "anu@mail.test")).body<CustomerDto>()
+        val noEmail = client.addCustomer(owner.accessToken, CreateCustomerRequest(branchId, "Biju", "9847012346", "")).body<CustomerDto>()
+
+        // No app account yet: the owner's password creates one they can sign in with straight away.
+        assertEquals(HttpStatusCode.NoContent, client.setCustomerPassword(owner.accessToken, anu.id, "first-pass-1").status)
+        assertEquals(HttpStatusCode.OK, client.customerLogin("anu@mail.test", "first-pass-1").status)
+
+        // A manager changes it; the old one stops working.
+        client.createUser(owner.accessToken, "manager@a.test", Role.BRANCH_MANAGER, listOf(branchId))
+        val manager = client.login("manager@a.test").accessToken
+        assertEquals(HttpStatusCode.NoContent, client.setCustomerPassword(manager, anu.id, "second-pass-2").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.customerLogin("anu@mail.test", "first-pass-1").status)
+        assertEquals(HttpStatusCode.OK, client.customerLogin("anu@mail.test", "second-pass-2").status)
+
+        // Front desk can't; a customer without an email can't get one; other shops can't reach them.
+        client.createUser(owner.accessToken, "desk@a.test", Role.FRONT_DESK, listOf(branchId))
+        assertEquals(HttpStatusCode.Forbidden, client.setCustomerPassword(client.login("desk@a.test").accessToken, anu.id, "third-pass-3").status)
+        assertEquals(HttpStatusCode.BadRequest, client.setCustomerPassword(owner.accessToken, noEmail.id, "third-pass-3").status)
+        val other = client.signUp("owner@b.test", "Shop B")
+        assertEquals(HttpStatusCode.NotFound, client.setCustomerPassword(other.accessToken, anu.id, "third-pass-3").status)
     }
 }

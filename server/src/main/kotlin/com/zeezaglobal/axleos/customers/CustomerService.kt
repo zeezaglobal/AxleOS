@@ -1,15 +1,20 @@
 package com.zeezaglobal.axleos.customers
 
 import com.zeezaglobal.axleos.api.CreateCustomerRequest
+import com.zeezaglobal.axleos.api.ResetPasswordRequest
 import com.zeezaglobal.axleos.api.CustomerDto
 import com.zeezaglobal.axleos.api.UpdateCustomerRequest
+import com.zeezaglobal.axleos.auth.PasswordHasher
 import com.zeezaglobal.axleos.auth.Permission
 import com.zeezaglobal.axleos.auth.UserPrincipal
 import com.zeezaglobal.axleos.auth.canAccessBranch
 import com.zeezaglobal.axleos.auth.require
 import com.zeezaglobal.axleos.auth.requireBranchAccess
 import com.zeezaglobal.axleos.branches.BranchRepository
+import com.zeezaglobal.axleos.customerapp.CustomerAccountRepository
+import com.zeezaglobal.axleos.customerapp.CustomerRefreshTokenRepository
 import com.zeezaglobal.axleos.db.AppDatabase
+import com.zeezaglobal.axleos.plugins.BadRequest
 import com.zeezaglobal.axleos.plugins.Conflict
 import com.zeezaglobal.axleos.plugins.NotFound
 import com.zeezaglobal.axleos.plugins.Validation
@@ -19,6 +24,9 @@ class CustomerService(
     private val customers: CustomerRepository,
     private val branches: BranchRepository,
     private val countryCode: String,
+    private val hasher: PasswordHasher,
+    private val accounts: CustomerAccountRepository,
+    private val sessions: CustomerRefreshTokenRepository,
 ) {
     /** Customers of one branch, or of every branch the caller can see. */
     suspend fun list(actor: UserPrincipal, branchId: String?): List<CustomerDto> {
@@ -74,6 +82,30 @@ class CustomerService(
             }
             customers.update(id, name, phone, email)
             customers.findById(id)!!
+        }
+    }
+
+    /**
+     * Sets the password the customer signs in to the app with, using the email on their record.
+     * Creates their app account if they don't have one. The workshop vouches for the email, so the
+     * account counts as confirmed. Every other app session for that email ends.
+     */
+    suspend fun setPassword(actor: UserPrincipal, id: String, request: ResetPasswordRequest) {
+        actor.require(Permission.CUSTOMER_SET_PASSWORD)
+        PasswordHasher.validate(request.newPassword)
+        val passwordHash = hasher.hash(request.newPassword)
+        db.query {
+            val customer = findVisible(actor, id)
+            val email = customer.email.trim().lowercase()
+            if (email.isEmpty()) throw BadRequest("Add the customer's email first: they sign in to the app with it")
+            val account = accounts.findByEmail(email)
+            if (account == null) {
+                accounts.create(email, customer.name, passwordHash, googleSubject = null, emailVerified = true)
+            } else {
+                accounts.setPasswordHash(account.id, passwordHash)
+                accounts.markVerified(account.id)
+            }
+            sessions.revokeAllFor(email)
         }
     }
 

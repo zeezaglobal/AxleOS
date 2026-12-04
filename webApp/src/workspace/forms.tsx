@@ -200,18 +200,57 @@ function SendAnnouncement({ ws, onClose, onSent }: { ws: Workspace; onClose: () 
  * the old one; the new one is shown once here to hand over, and they should change it after signing in.
  */
 export function ResetPassword({ ws, member, onClose }: { ws: Workspace; member: User; onClose: () => void }) {
+  return (
+    <SetPasswordModal ws={ws} name={member.name} onClose={onClose}
+      title={`Reset password for ${member.name}`}
+      subtitle={`${member.email} · ${ROLE_NAMES[member.role]}. Their current password stops working and they're signed out everywhere.`}
+      submitLabel="Reset password"
+      signInHint={`They sign in with ${member.email} and this password, then change it from their account.`}
+      save={(password) => api.resetPassword(member.id, password)}
+      notice={`Reset the password for ${member.name}`} />
+  );
+}
+
+/**
+ * Sets the password a customer signs in to the AxleOS app with, using the email on their record.
+ * Creates their app account if they don't have one yet.
+ */
+export function SetCustomerPassword({ ws, customer, onClose }: { ws: Workspace; customer: Customer; onClose: () => void }) {
+  return (
+    <SetPasswordModal ws={ws} name={customer.name} onClose={onClose}
+      title={`App password for ${customer.name}`}
+      subtitle={`${customer.email}. Any password they had stops working and they're signed out of the app everywhere.`}
+      submitLabel="Set password"
+      signInHint={`They sign in to the AxleOS app with ${customer.email} and this password. They can change it with "Forgot password?".`}
+      save={(password) => api.setCustomerPassword(customer.id, password)}
+      notice={`Set the app password for ${customer.name}`} />
+  );
+}
+
+function SetPasswordModal(props: {
+  ws: Workspace;
+  name: string;
+  title: string;
+  subtitle: string;
+  submitLabel: string;
+  signInHint: string;
+  notice: string;
+  save: (password: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { onClose } = props;
   const [password, setPassword] = useState(() => generatePassword());
   const [done, setDone] = useState(false);
   const [copied, setCopied] = useState(false);
-  const save = useSave(ws.handle);
+  const save = useSave(props.ws.handle);
 
   function submit(e: FormEvent) {
     e.preventDefault();
     if (password.length < 8) return save.setError('Password must be at least 8 characters');
     void save.run(async () => {
-      await api.resetPassword(member.id, password);
+      await props.save(password);
       setDone(true);
-      ws.notify(`Reset the password for ${member.name}`);
+      props.ws.notify(props.notice);
     });
   }
 
@@ -226,12 +265,12 @@ export function ResetPassword({ ws, member, onClose }: { ws: Workspace; member: 
 
   if (done) {
     return (
-      <Modal title={`New password for ${member.name}`} subtitle="Give it to them now: it won't be shown again. They've been signed out on every device." onClose={onClose}>
+      <Modal title={`New password for ${props.name}`} subtitle="Give it to them now: it won't be shown again. They've been signed out on every device." onClose={onClose}>
         <div className="secret">
           <code>{password}</code>
           <button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
         </div>
-        <p className="muted small">They sign in with {member.email} and this password, then change it from their account.</p>
+        <p className="muted small">{props.signInHint}</p>
         <ErrorText error={save.error} />
         <div className="form-actions"><button className="primary" onClick={onClose}>Done</button></div>
       </Modal>
@@ -239,9 +278,7 @@ export function ResetPassword({ ws, member, onClose }: { ws: Workspace; member: 
   }
 
   return (
-    <Modal title={`Reset password for ${member.name}`}
-      subtitle={`${member.email} · ${ROLE_NAMES[member.role]}. Their current password stops working and they're signed out everywhere.`}
-      onClose={onClose} busy={save.busy}>
+    <Modal title={props.title} subtitle={props.subtitle} onClose={onClose} busy={save.busy}>
       <form className="form" onSubmit={submit}>
         <label className="field">
           <span className="field-label">New password</span>
@@ -253,7 +290,7 @@ export function ResetPassword({ ws, member, onClose }: { ws: Workspace; member: 
           <span className="field-hint">At least 8 characters. A random one is filled in; you can type your own.</span>
         </label>
         <ErrorText error={save.error} />
-        <Actions busy={save.busy} onClose={onClose} label="Reset password" />
+        <Actions busy={save.busy} onClose={onClose} label={props.submitLabel} />
       </form>
     </Modal>
   );

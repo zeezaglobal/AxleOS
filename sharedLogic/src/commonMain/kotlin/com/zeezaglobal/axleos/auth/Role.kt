@@ -31,6 +31,7 @@ enum class Role(val displayName: String) {
                 Permission.USER_CREATE,
                 Permission.USER_UPDATE,
                 Permission.USER_RESET_PASSWORD,
+                Permission.CUSTOMER_SET_PASSWORD,
                 Permission.NOTIFICATION_SEND,
             ) + CUSTOMERS_AND_VEHICLES
             BRANCH_MANAGER -> setOf(
@@ -39,6 +40,7 @@ enum class Role(val displayName: String) {
                 Permission.USER_CREATE,
                 Permission.USER_UPDATE,
                 Permission.USER_RESET_PASSWORD,
+                Permission.CUSTOMER_SET_PASSWORD,
                 Permission.NOTIFICATION_SEND,
             ) + CUSTOMERS_AND_VEHICLES
             // Front desk books customers and their vehicles in.

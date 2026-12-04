@@ -18,6 +18,8 @@ enum class Permission {
     USER_RESET_PASSWORD,
     CUSTOMER_READ,
     CUSTOMER_CREATE,
+    /** Set the password a customer signs in to the app with (by their email). */
+    CUSTOMER_SET_PASSWORD,
     VEHICLE_READ,
     VEHICLE_CREATE,
     /** Move a vehicle through its visit (checked in, in service, ready...). Notifies the customer. */

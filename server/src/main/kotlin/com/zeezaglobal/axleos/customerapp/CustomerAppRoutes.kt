@@ -1,5 +1,6 @@
 package com.zeezaglobal.axleos.customerapp
 
+import com.zeezaglobal.axleos.api.CustomerAuthOptions
 import com.zeezaglobal.axleos.api.CustomerLoginRequest
 import com.zeezaglobal.axleos.api.CustomerSignUpRequest
 import com.zeezaglobal.axleos.api.EmailRequest
@@ -39,7 +40,7 @@ import io.ktor.server.routing.route
  */
 fun Route.customerAppRoutes(service: CustomerAppService) {
     route("/customer-auth") {
-        get("/options") { call.respond(mapOf("google" to service.googleEnabled)) }
+        get("/options") { call.respond(CustomerAuthOptions(google = service.googleEnabled)) }
         rateLimit(AUTH_RATE_LIMIT) {
             post("/signup") {
                 service.signUp(call.receive<CustomerSignUpRequest>())

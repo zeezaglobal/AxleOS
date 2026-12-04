@@ -182,6 +182,10 @@ data class EmailRequest(val email: String)
 data class ResetCustomerPasswordRequest(val email: String, val code: String, val newPassword: String)
 
 /** The ID token from Google sign-in on the phone (Credential Manager on Android). */
+/** Which customer sign-in methods the server offers. */
+@Serializable
+data class CustomerAuthOptions(val google: Boolean = false)
+
 @Serializable
 data class GoogleSignInRequest(val idToken: String)
 

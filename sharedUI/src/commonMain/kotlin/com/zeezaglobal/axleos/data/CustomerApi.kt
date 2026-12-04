@@ -1,5 +1,6 @@
 package com.zeezaglobal.axleos.data
 
+import com.zeezaglobal.axleos.api.CustomerAuthOptions
 import com.zeezaglobal.axleos.api.CustomerJobView
 import com.zeezaglobal.axleos.api.CustomerLoginRequest
 import com.zeezaglobal.axleos.api.CustomerSignUpRequest
@@ -30,7 +31,6 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
@@ -66,7 +66,7 @@ class CustomerApi(private val baseUrl: String) {
 
     /** Which sign-in methods the server offers. Google is off if the server isn't set up for it. */
     suspend fun googleEnabled(): Boolean = runCatching {
-        client.get("$baseUrl/customer-auth/options").body<AuthOptions>().google
+        client.get("$baseUrl/customer-auth/options").body<CustomerAuthOptions>().google
     }.getOrDefault(false)
 
     /** Emails a code to confirm the address. */
@@ -145,6 +145,3 @@ class CustomerApi(private val baseUrl: String) {
         throw ApiException(status.value, message, error?.error.orEmpty())
     }
 }
-
-@Serializable
-private data class AuthOptions(val google: Boolean = false)

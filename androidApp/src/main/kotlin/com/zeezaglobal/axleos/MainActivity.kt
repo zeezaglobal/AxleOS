@@ -17,10 +17,10 @@ import com.zeezaglobal.axleos.ui.AxleTheme
 import com.zeezaglobal.axleos.ui.SplashScreen
 
 /**
- * The phone reaches the server through "localhost" after `adb reverse tcp:8080 tcp:8080`,
- * which forwards the phone's port 8080 to the PC running the Ktor server.
+ * Set at build time (axleos.serverUrl Gradle property). The default, "http://localhost:8080", reaches
+ * the PC's Ktor server after `adb reverse tcp:8080 tcp:8080`.
  */
-private const val SERVER_URL = "http://localhost:$SERVER_PORT"
+private val SERVER_URL = BuildConfig.SERVER_URL
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -117,7 +117,16 @@ fun CustomerApp(viewModel: CustomerViewModel, google: GoogleSignIn? = null) {
         is CustomerScreen.SignIn -> SignInScreen(
             screen, state.busy, state.error, onGoogle, viewModel::login,
             onSignUp = viewModel::showSignUp, onForgot = viewModel::showForgotPassword,
+            onPhone = viewModel::showPhoneSignIn,
         )
+        CustomerScreen.EnterPhone -> {
+            SystemBackHandler(onBack = viewModel::back)
+            PhoneScreen(state.busy, state.error, onGoogle, viewModel::sendPhoneCode, viewModel::back)
+        }
+        is CustomerScreen.EnterCode -> {
+            SystemBackHandler(onBack = viewModel::changeNumber)
+            PhoneCodeScreen(screen, state.busy, state.error, viewModel::verifyPhone, viewModel::resendCode, viewModel::changeNumber)
+        }
         is CustomerScreen.SignUp -> {
             SystemBackHandler(onBack = viewModel::back)
             SignUpScreen(screen, state.busy, state.error, onGoogle, viewModel::signUp, onSignIn = viewModel::showSignIn)
@@ -160,6 +169,7 @@ private fun SignInScreen(
     onLogin: (String, String) -> Unit,
     onSignUp: (String) -> Unit,
     onForgot: (String) -> Unit,
+    onPhone: () -> Unit,
 ) {
     var email by rememberSaveable(screen) { mutableStateOf(screen.email) }
     var password by rememberSaveable(screen) { mutableStateOf("") }
@@ -178,6 +188,7 @@ private fun SignInScreen(
         TextButton(onClick = { onSignUp(email) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text("New here? Create an account")
         }
+        SecondaryButton("Use mobile number instead", busy, onClick = onPhone)
     }
 }
 
@@ -299,6 +310,58 @@ private fun ResetPasswordScreen(
 }
 
 @Composable
+private fun PhoneScreen(busy: Boolean, error: String?, onGoogle: (() -> Unit)?, onSend: (String) -> Unit, onBack: () -> Unit) {
+    var phone by rememberSaveable { mutableStateOf("") }
+    FormPage(title = "Sign in with your mobile", subtitle = "Use the number your workshop has. We'll send you a code.") {
+        OutlinedTextField(
+            value = phone,
+            onValueChange = { value -> phone = value.filter { it.isDigit() || it in "+ -" }.take(18) },
+            label = { Text("Mobile number") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = teslaTextFieldColors(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onSend(phone) }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        ErrorText(error)
+        PrimaryButton("Send code", busy) { onSend(phone) }
+        if (onGoogle != null) {
+            OrDivider()
+            GoogleButton(busy, onGoogle)
+        }
+        TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Use email instead")
+        }
+    }
+}
+
+@Composable
+private fun PhoneCodeScreen(
+    screen: CustomerScreen.EnterCode,
+    busy: Boolean,
+    error: String?,
+    onVerify: (String) -> Unit,
+    onResend: () -> Unit,
+    onChangeNumber: () -> Unit,
+) {
+    var code by rememberSaveable(screen.phone) { mutableStateOf("") }
+    FormPage(title = "Enter the code", subtitle = "We sent a ${CustomerViewModel.CODE_LENGTH}-digit code to ${screen.phone} by SMS or WhatsApp.") {
+        CodeField(code, { value ->
+            code = value
+            // Sign in as soon as the last digit is typed.
+            if (code.length == CustomerViewModel.CODE_LENGTH && !busy) onVerify(code)
+        }, onDone = { onVerify(code) })
+        ErrorText(error)
+        PrimaryButton("Sign in", busy) { onVerify(code) }
+        ResendButton(screen.resendInSeconds, busy, onResend)
+        TextButton(onClick = onChangeNumber, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Use a different number")
+        }
+    }
+}
+
+@Composable
 private fun EmailField(value: String, onChange: (String) -> Unit, supporting: String? = null, onDone: (() -> Unit)? = null) {
     OutlinedTextField(
         value = value,
@@ -413,7 +476,7 @@ private fun HomeScreen(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
-                        Text(profile.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(profile.email.ifBlank { profile.phone }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 actions = {
@@ -639,7 +702,8 @@ private fun NoVehicles(profile: CustomerProfile) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("No vehicles yet", style = MaterialTheme.typography.titleMedium)
             Text(
-                "When your workshop adds your vehicle under ${profile.email}, it shows up here. Ask them to use this email.",
+                "When your workshop adds your vehicle under ${profile.email.ifBlank { profile.phone }}, it shows up here. Ask them to use this " +
+                    (if (profile.email.isNotBlank()) "email." else "number."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -184,8 +184,10 @@ export interface CustomerJobView {
   stage: JobStage;
   videos: JobVideo[];
   quote?: Quote | null;
-  /** Where the code goes, e.g. "an•••@gmail.com". Empty when the workshop has no email for them. */
+  /** The code goes here when the workshop has their email, e.g. "an•••@gmail.com"; else empty. */
   maskedEmail: string;
+  /** Otherwise the code goes to this number by WhatsApp or SMS, e.g. "+91•••••45". */
+  maskedPhone: string;
   createdAt: number;
   updatedAt: number;
 }

@@ -4,10 +4,13 @@ import com.zeezaglobal.axleos.api.CustomerAuthOptions
 import com.zeezaglobal.axleos.api.CustomerLoginRequest
 import com.zeezaglobal.axleos.api.CustomerSignUpRequest
 import com.zeezaglobal.axleos.api.EmailRequest
+import com.zeezaglobal.axleos.api.FirebaseSignInRequest
 import com.zeezaglobal.axleos.api.GoogleSignInRequest
 import com.zeezaglobal.axleos.api.LogoutRequest
 import com.zeezaglobal.axleos.api.RefreshRequest
+import com.zeezaglobal.axleos.api.RequestCodeRequest
 import com.zeezaglobal.axleos.api.ResetCustomerPasswordRequest
+import com.zeezaglobal.axleos.api.VerifyCodeRequest
 import com.zeezaglobal.axleos.api.VerifyEmailRequest
 import com.zeezaglobal.axleos.auth.AUTH_RATE_LIMIT
 import com.zeezaglobal.axleos.auth.CUSTOMER_AUTH
@@ -25,6 +28,9 @@ import io.ktor.server.routing.route
 /**
  * Customer app. Staff tokens don't work here, and customer tokens don't work on staff endpoints.
  *
+ * POST /customer-auth/request-code     {phone}                  sends a 6-digit code by WhatsApp/SMS (204)
+ * POST /customer-auth/verify           {phone, code}            signs in
+ * POST /customer-auth/firebase         {idToken}                signs in with a Firebase Phone Auth ID token
  * POST /customer-auth/signup           {name, email, password}  emails a code to confirm the address (204)
  * POST /customer-auth/verify-email     {email, code}            confirms and signs in
  * POST /customer-auth/resend-code      {email}                  another confirm code (204)
@@ -35,13 +41,22 @@ import io.ktor.server.routing.route
  * POST /customer-auth/refresh          {refreshToken}
  * POST /customer-auth/logout           {refreshToken} (204)
  * GET  /customer-auth/options          which sign-in methods this server offers
- * GET  /customer/me                    name, email and workshops
+ * GET  /customer/me                    name, phone or email, and workshops
  * GET  /customer/vehicles              the customer's own vehicles
  */
 fun Route.customerAppRoutes(service: CustomerAppService) {
     route("/customer-auth") {
         get("/options") { call.respond(CustomerAuthOptions(google = service.googleEnabled)) }
         rateLimit(AUTH_RATE_LIMIT) {
+            post("/request-code") {
+                service.requestPhoneCode(call.receive<RequestCodeRequest>().phone)
+                call.respond(HttpStatusCode.NoContent)
+            }
+            post("/verify") {
+                val request = call.receive<VerifyCodeRequest>()
+                call.respond(service.verifyPhone(request.phone, request.code))
+            }
+            post("/firebase") { call.respond(service.signInWithFirebase(call.receive<FirebaseSignInRequest>().idToken)) }
             post("/signup") {
                 service.signUp(call.receive<CustomerSignUpRequest>())
                 call.respond(HttpStatusCode.NoContent)

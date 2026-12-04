@@ -46,7 +46,8 @@ class CustomerService(
         val email = request.email.trim().lowercase()
         Validation.personName(name)
         Validation.phone(phone)
-        Validation.email(email) // The customer signs in to the app with this email.
+        // Optional: with it they can also sign in to the app by email, and get emails instead of WhatsApp/SMS.
+        if (email.isNotEmpty()) Validation.email(email)
 
         return db.query {
             branches.findById(request.branchId) ?: throw NotFound("Branch not found")

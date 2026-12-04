@@ -38,7 +38,10 @@ data class SmtpConfig(
     val from: String,
     /** STARTTLS on 587; port 465 uses SSL from the start. */
     val startTls: Boolean = true,
-)
+) {
+    // Keeps the password out of logs.
+    override fun toString() = "SmtpConfig(host=$host, port=$port, username=$username, from=$from, startTls=$startTls)"
+}
 
 /** Sends through any SMTP service (Amazon SES, SendGrid, Brevo, Gmail, ...). */
 class SmtpEmailSender(private val config: SmtpConfig) : EmailSender {

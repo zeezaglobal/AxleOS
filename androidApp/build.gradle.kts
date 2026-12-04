@@ -32,6 +32,7 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)
+    implementation(libs.firebase.auth)
 
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
@@ -52,6 +53,12 @@ android {
         versionCode = 1
         versionName = "1.0"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
+
+        // Where the app reaches the AxleOS API. Default: the PC's server through
+        // `adb reverse tcp:8080 tcp:8080`. Build against the live server with
+        // -Paxleos.serverUrl=https://api.zeezaglobal.ca
+        val serverUrl = providers.gradleProperty("axleos.serverUrl").getOrElse("http://localhost:8080")
+        buildConfigField("String", "SERVER_URL", "\"${serverUrl.trimEnd('/')}\"")
     }
     packaging {
         resources {

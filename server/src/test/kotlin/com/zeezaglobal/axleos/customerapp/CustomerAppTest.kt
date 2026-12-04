@@ -1,6 +1,7 @@
 package com.zeezaglobal.axleos.customerapp
 
 import com.zeezaglobal.axleos.FakeEmail
+import com.zeezaglobal.axleos.FakeSms
 import com.zeezaglobal.axleos.PASSWORD
 import com.zeezaglobal.axleos.api.CreateCustomerRequest
 import com.zeezaglobal.axleos.api.CreateVehicleRequest
@@ -9,14 +10,18 @@ import com.zeezaglobal.axleos.api.CustomerLoginRequest
 import com.zeezaglobal.axleos.api.CustomerSignUpRequest
 import com.zeezaglobal.axleos.api.CustomerTokenResponse
 import com.zeezaglobal.axleos.api.EmailRequest
+import com.zeezaglobal.axleos.api.FirebaseSignInRequest
 import com.zeezaglobal.axleos.api.GoogleSignInRequest
 import com.zeezaglobal.axleos.api.MyVehicleDto
 import com.zeezaglobal.axleos.api.RefreshRequest
 import com.zeezaglobal.axleos.api.RegisterRequest
+import com.zeezaglobal.axleos.api.RequestCodeRequest
 import com.zeezaglobal.axleos.api.ResetCustomerPasswordRequest
 import com.zeezaglobal.axleos.api.TokenResponse
+import com.zeezaglobal.axleos.api.VerifyCodeRequest
 import com.zeezaglobal.axleos.api.VerifyEmailRequest
 import com.zeezaglobal.axleos.authTest
+import com.zeezaglobal.axleos.plugins.Unauthorized
 import com.zeezaglobal.axleos.signUpCustomer
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -196,5 +201,84 @@ class CustomerAppTest {
             assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/refresh", RefreshRequest(first.refreshToken)).status)
             assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/refresh", RefreshRequest(renewed.refreshToken)).status)
         }
+    }
+
+    // ---- Phone ----
+
+    private suspend fun HttpClient.signInByPhone(sms: FakeSms, phone: String): CustomerTokenResponse {
+        assertEquals(HttpStatusCode.NoContent, postJson("/customer-auth/request-code", RequestCodeRequest(phone)).status)
+        val response = postJson("/customer-auth/verify", VerifyCodeRequest(phone, sms.codes.values.last()))
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        return response.body()
+    }
+
+    @Test
+    fun customerSignsInByPhoneOrEmailAndSeesTheSameVehicles() {
+        val sms = FakeSms()
+        val mail = FakeEmail()
+        authTest(email = mail, sms = sms) { client ->
+            client.workshopWithCustomer()
+            // Typed differently from how the workshop entered it; both mean the same number.
+            val byPhone = client.signInByPhone(sms, "+91 9847012345")
+            assertEquals("+919847012345", byPhone.profile.phone)
+            assertEquals("", byPhone.profile.email)
+            assertEquals("Anu", byPhone.profile.name)
+            assertEquals(listOf("KL07AB1234"), client.vehicles(byPhone.accessToken).map { it.registrationNumber })
+
+            val byEmail = client.signUpCustomer(mail, "anu@mail.test")
+            assertEquals(listOf("KL07AB1234"), client.vehicles(byEmail.accessToken).map { it.registrationNumber })
+
+            // Someone else's number sees nothing.
+            val stranger = client.signInByPhone(sms, "9000000000")
+            assertEquals(emptyList(), client.vehicles(stranger.accessToken))
+        }
+    }
+
+    @Test
+    fun aCodeThatCantBeSentCanBeRequestedAgainRightAway() {
+        var down = true
+        val sms = FakeSms()
+        val flaky = SmsSender { phone, message -> if (down) error("SMS provider is down") else sms.send(phone, message) }
+        authTest(sms = flaky) { client ->
+            val failed = client.postJson("/customer-auth/request-code", RequestCodeRequest("9847012345"))
+            assertEquals(HttpStatusCode.ServiceUnavailable, failed.status, failed.bodyAsText())
+            assertTrue("try again" in failed.bodyAsText(), failed.bodyAsText())
+
+            // No waiting out the resend limit: the failed code was discarded.
+            down = false
+            assertEquals(HttpStatusCode.NoContent, client.postJson("/customer-auth/request-code", RequestCodeRequest("9847012345")).status)
+            assertEquals(1, sms.codes.size)
+        }
+    }
+
+    /** Stands in for Firebase: "valid:<phone>" is a token for that verified number, anything else is refused. */
+    private val fakeFirebase = PhoneTokenVerifier { token ->
+        token.removePrefix("valid:").takeIf { token.startsWith("valid:") } ?: throw Unauthorized("Your sign-in didn't go through")
+    }
+
+    @Test
+    fun customerSignsInWithAFirebasePhoneToken() = authTest(phoneTokens = fakeFirebase) { client ->
+        client.workshopWithCustomer()
+        val response = client.postJson("/customer-auth/firebase", FirebaseSignInRequest("valid:+919847012345"))
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        val session = response.body<CustomerTokenResponse>()
+        assertEquals("+919847012345", session.profile.phone)
+        assertEquals("Anu", session.profile.name)
+        assertEquals(listOf("KL07AB1234"), client.vehicles(session.accessToken).map { it.registrationNumber })
+
+        // The session works like any other: it can be refreshed.
+        assertEquals(HttpStatusCode.OK, client.postJson("/customer-auth/refresh", RefreshRequest(session.refreshToken)).status)
+    }
+
+    @Test
+    fun aBadFirebaseTokenIsRefused() = authTest(phoneTokens = fakeFirebase) { client ->
+        assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/firebase", FirebaseSignInRequest("forged")).status)
+        assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/firebase", FirebaseSignInRequest("")).status)
+    }
+
+    @Test
+    fun firebaseSignInNeedsFirebaseOnTheServer() = authTest { client ->
+        val response = client.postJson("/customer-auth/firebase", FirebaseSignInRequest("valid:+919847012345"))
+        assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
     }
 }

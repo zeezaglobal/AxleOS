@@ -1,6 +1,9 @@
 package com.zeezaglobal.axleos.data
 
 import com.zeezaglobal.axleos.api.CustomerAuthOptions
+import com.zeezaglobal.axleos.api.FirebaseSignInRequest
+import com.zeezaglobal.axleos.api.RequestCodeRequest
+import com.zeezaglobal.axleos.api.VerifyCodeRequest
 import com.zeezaglobal.axleos.api.CustomerJobView
 import com.zeezaglobal.axleos.api.CustomerLoginRequest
 import com.zeezaglobal.axleos.api.CustomerSignUpRequest
@@ -46,6 +49,7 @@ class SessionExpiredException : Exception("Your session ended. Sign in again.")
 fun userMessage(e: Exception, serverUrl: String): String = when (e) {
     is ApiException -> e.message
     is SessionExpiredException -> e.message!!
+    is PhoneVerificationException -> e.message!!
     else -> "Can't reach AxleOS at $serverUrl. Check your connection and try again."
 }
 
@@ -94,6 +98,17 @@ class CustomerApi(private val baseUrl: String) {
 
     suspend fun resetPassword(email: String, code: String, newPassword: String): CustomerTokenResponse =
         post("/customer-auth/reset-password", ResetCustomerPasswordRequest(email, code, newPassword)).bodyOrThrow()
+
+    /** Texts a sign-in code to this number (WhatsApp, else SMS). */
+    suspend fun requestCode(phone: String) {
+        post("/customer-auth/request-code", RequestCodeRequest(phone)).bodyOrThrow<Unit>()
+    }
+
+    suspend fun verify(phone: String, code: String): CustomerTokenResponse =
+        post("/customer-auth/verify", VerifyCodeRequest(phone, code)).bodyOrThrow()
+
+    suspend fun firebaseSignIn(idToken: String): CustomerTokenResponse =
+        post("/customer-auth/firebase", FirebaseSignInRequest(idToken)).bodyOrThrow()
 
     suspend fun refresh(refreshToken: String): CustomerTokenResponse =
         post("/customer-auth/refresh", RefreshRequest(refreshToken)).bodyOrThrow()

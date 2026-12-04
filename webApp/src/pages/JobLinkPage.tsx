@@ -3,8 +3,9 @@ import { CustomerJobView, errorMessage, formatRupees, JOB_STAGE_LABELS, JobStage
 import { ErrorText, SubmitButton } from '../components/ui.tsx';
 
 /**
- * The page a customer opens from the email or push: /v/{token}. No sign-in to watch; answering the
- * quote needs a code emailed to the address the workshop has, so a forwarded link can't approve work.
+ * The page a customer opens from the email, text or push: /v/{token}. No sign-in to watch; answering the
+ * quote needs a code sent to the customer's email (or, without one, their phone by WhatsApp or SMS),
+ * so a forwarded link can't approve work.
  */
 export function JobLinkPage({ token }: { token: string }) {
   const [job, setJob] = useState<CustomerJobView | null>(null);
@@ -38,7 +39,7 @@ export function JobLinkPage({ token }: { token: string }) {
       {intro && <VideoCard title={`Meet ${job.mechanicName}`} text="Your mechanic for this visit." video={intro} />}
       {!intro && <div className="card muted">{job.mechanicName} will send a short video introducing themself soon.</div>}
 
-      {job.maskedEmail && <p className="muted small">You can also follow this in the AxleOS app: sign in with {job.maskedEmail}.</p>}
+      <p className="muted small">You can also follow this in the AxleOS app: sign in with {job.maskedEmail || `the number ${job.maskedPhone}`}.</p>
     </div>
   );
 }
@@ -151,7 +152,7 @@ function QuoteCard({ job, token, onAnswered }: { job: CustomerJobView; token: st
 
       {answer && (
         <form className="form" onSubmit={confirm}>
-          <p>We emailed a 6-digit code to {job.maskedEmail}. Enter it to {answer.accept ? `accept ${formatRupees(quote.total)}` : 'send your request'}.</p>
+          <p>{job.maskedEmail ? `We emailed a 6-digit code to ${job.maskedEmail}.` : `We sent a 6-digit code to ${job.maskedPhone} on WhatsApp or by SMS.`} Enter it to {answer.accept ? `accept ${formatRupees(quote.total)}` : 'send your request'}.</p>
           <input className="code-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} autoFocus
             onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} aria-label="Code" />
           <div className="form-actions">

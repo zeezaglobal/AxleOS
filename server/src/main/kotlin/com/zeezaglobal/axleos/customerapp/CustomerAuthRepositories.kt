@@ -80,8 +80,8 @@ class CustomerAccountRepository {
     )
 }
 
-/** What an emailed code is for. Each purpose has its own code, so one can't be used for another. */
-enum class CodePurpose { VERIFY_EMAIL, RESET_PASSWORD, ANSWER_QUOTE }
+/** What a one-time code is for. Each purpose has its own code, so one can't be used for another. */
+enum class CodePurpose { VERIFY_EMAIL, RESET_PASSWORD, PHONE_SIGN_IN, ANSWER_QUOTE }
 
 data class EmailCodeRecord(val codeHash: String, val expiresAt: Long, val attempts: Int, val sentAt: Long)
 
@@ -115,14 +115,15 @@ class EmailCodeRepository {
     private fun key(purpose: CodePurpose, email: String) = "${purpose.name}:$email"
 }
 
-data class CustomerRefreshTokenRecord(val id: String, val email: String, val expiresAt: Long, val revoked: Boolean)
+/** [customerKey]: the phone number or email the customer signed in with. */
+data class CustomerRefreshTokenRecord(val id: String, val customerKey: String, val expiresAt: Long, val revoked: Boolean)
 
 /** Every function must be called inside a database transaction (see AppDatabase.query). */
 class CustomerRefreshTokenRepository {
-    fun create(email: String, tokenHash: String, expiresAt: Long) {
+    fun create(customerKey: String, tokenHash: String, expiresAt: Long) {
         CustomerRefreshTokens.insert {
             it[CustomerRefreshTokens.id] = UUID.randomUUID().toString()
-            it[CustomerRefreshTokens.email] = email
+            it[CustomerRefreshTokens.customerKey] = customerKey
             it[CustomerRefreshTokens.tokenHash] = tokenHash
             it[CustomerRefreshTokens.expiresAt] = expiresAt
             it[CustomerRefreshTokens.revoked] = false
@@ -133,7 +134,7 @@ class CustomerRefreshTokenRepository {
         CustomerRefreshTokens.selectAll().where { CustomerRefreshTokens.tokenHash eq tokenHash }.singleOrNull()?.let {
             CustomerRefreshTokenRecord(
                 it[CustomerRefreshTokens.id],
-                it[CustomerRefreshTokens.email],
+                it[CustomerRefreshTokens.customerKey],
                 it[CustomerRefreshTokens.expiresAt],
                 it[CustomerRefreshTokens.revoked],
             )
@@ -143,7 +144,7 @@ class CustomerRefreshTokenRepository {
         CustomerRefreshTokens.update({ CustomerRefreshTokens.id eq id }) { it[CustomerRefreshTokens.revoked] = true }
     }
 
-    fun revokeAllFor(email: String) {
-        CustomerRefreshTokens.update({ CustomerRefreshTokens.email eq email }) { it[CustomerRefreshTokens.revoked] = true }
+    fun revokeAllFor(customerKey: String) {
+        CustomerRefreshTokens.update({ CustomerRefreshTokens.customerKey eq customerKey }) { it[CustomerRefreshTokens.revoked] = true }
     }
 }

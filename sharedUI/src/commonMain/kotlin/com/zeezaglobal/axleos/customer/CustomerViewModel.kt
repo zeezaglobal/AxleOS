@@ -10,9 +10,12 @@ import com.zeezaglobal.axleos.api.RegisterDeviceRequest
 import com.zeezaglobal.axleos.data.ApiException
 import com.zeezaglobal.axleos.data.CustomerApi
 import com.zeezaglobal.axleos.data.CustomerSession
+import com.zeezaglobal.axleos.data.PhoneCodeResult
+import com.zeezaglobal.axleos.data.PhoneVerifier
 import com.zeezaglobal.axleos.data.PushClient
 import com.zeezaglobal.axleos.data.SessionExpiredException
 import com.zeezaglobal.axleos.data.TokenStore
+import com.zeezaglobal.axleos.data.internationalPhone
 import com.zeezaglobal.axleos.data.userMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -35,6 +38,12 @@ sealed interface CustomerScreen {
 
     /** Enter the emailed reset code and a new password. */
     data class ResetPassword(val email: String, val resendInSeconds: Int) : CustomerScreen
+
+    /** Signing in with a mobile number instead of email. */
+    data object EnterPhone : CustomerScreen
+
+    /** The code texted to [phone]. */
+    data class EnterCode(val phone: String, val resendInSeconds: Int) : CustomerScreen
 
     data class Home(
         val profile: CustomerProfile,
@@ -64,13 +73,18 @@ data class CustomerUiState(
     val error: String? = null,
 )
 
-/** The customer app: sign in with email (or Google), then see your vehicles and their updates. */
+/**
+ * The customer app: sign in with email and password, Google, or a mobile number, then see your
+ * vehicles and their updates. For a mobile number, a [phoneVerifier] (Firebase Phone Auth on
+ * Android) sends and checks the code; without one the AxleOS server texts it.
+ */
 class CustomerViewModel(
     api: CustomerApi,
     tokenStore: TokenStore,
     /** Where the server is; videos are served from here. */
     val serverUrl: String,
     private val push: PushClient,
+    private val phoneVerifier: PhoneVerifier? = null,
 ) : ViewModel() {
 
     private val session = CustomerSession(api, tokenStore)
@@ -95,6 +109,14 @@ class CustomerViewModel(
             if (profile != null) goHome(profile) else _state.update { it.copy(screen = CustomerScreen.SignIn()) }
         }
         viewModelScope.launch { _googleEnabled.value = session.googleEnabled() }
+        // Android read the code from the SMS itself: sign in without typing it.
+        phoneVerifier?.let { verifier ->
+            viewModelScope.launch {
+                verifier.autoVerified.collect { idToken ->
+                    if (_state.value.screen is CustomerScreen.EnterCode) submit { signInWithFirebase(idToken) }
+                }
+            }
+        }
         // A status update arriving while the app is open: show it straight away.
         viewModelScope.launch {
             push.received.collect { if (_state.value.screen is CustomerScreen.Home) refresh() }
@@ -158,6 +180,11 @@ class CustomerViewModel(
                 session.forgotPassword(screen.email)
                 showCodeScreen(screen.copy(resendInSeconds = RESEND_SECONDS), "We sent a new code.")
             }
+            is CustomerScreen.EnterCode -> if (screen.resendInSeconds == 0) submit {
+                if (requestPhoneCode(screen.phone, resend = true)) {
+                    showCodeScreen(screen.copy(resendInSeconds = RESEND_SECONDS), "We sent a new code.")
+                }
+            }
             else -> Unit
         }
     }
@@ -191,6 +218,56 @@ class CustomerViewModel(
         }
     }
 
+    /** Texts a sign-in code to [phone]. */
+    fun sendPhoneCode(phone: String) {
+        if (phone.count(Char::isDigit) < 8) {
+            _state.update { it.copy(error = "Enter your mobile number") }
+            return
+        }
+        submit {
+            val shown = if (phoneVerifier != null) internationalPhone(phone) else phone.trim()
+            if (requestPhoneCode(shown, resend = false)) showCodeScreen(CustomerScreen.EnterCode(shown, RESEND_SECONDS))
+        }
+    }
+
+    fun verifyPhone(code: String) {
+        val screen = _state.value.screen as? CustomerScreen.EnterCode ?: return
+        if (code.length != CODE_LENGTH) {
+            _state.update { it.copy(error = "Enter the $CODE_LENGTH-digit code") }
+            return
+        }
+        submit {
+            if (phoneVerifier != null) {
+                signInWithFirebase(phoneVerifier.verify(code))
+            } else {
+                val profile = session.verify(screen.phone, code)
+                countdown?.cancel()
+                goHome(profile)
+            }
+        }
+    }
+
+    /** Asks for a code. Returns false when the phone was verified straight away (and is now signed in). */
+    private suspend fun requestPhoneCode(phone: String, resend: Boolean): Boolean {
+        val verifier = phoneVerifier ?: run {
+            session.requestCode(phone)
+            return true
+        }
+        return when (val result = verifier.sendCode(phone, resend)) {
+            PhoneCodeResult.CodeSent -> true
+            is PhoneCodeResult.Verified -> {
+                signInWithFirebase(result.idToken)
+                false
+            }
+        }
+    }
+
+    private suspend fun signInWithFirebase(idToken: String) {
+        val profile = session.signInWithFirebase(idToken)
+        countdown?.cancel()
+        goHome(profile)
+    }
+
     /** [idToken] from Google's account picker. */
     fun signInWithGoogle(idToken: String) {
         submit { goHome(session.signInWithGoogle(idToken)) }
@@ -206,6 +283,11 @@ class CustomerViewModel(
     fun showSignUp(email: String = "") = show(CustomerScreen.SignUp(email))
 
     fun showForgotPassword(email: String = "") = show(CustomerScreen.ForgotPassword(email))
+
+    fun showPhoneSignIn() = show(CustomerScreen.EnterPhone)
+
+    /** From the code screen back to typing the number. */
+    fun changeNumber() = show(CustomerScreen.EnterPhone)
 
     /** Back from a form: everything else goes back to signing in. */
     fun back() {
@@ -354,6 +436,7 @@ class CustomerViewModel(
                 val next = when (val current = _state.value.screen) {
                     is CustomerScreen.VerifyEmail -> current.takeIf { it.resendInSeconds > 0 }?.let { it.copy(resendInSeconds = it.resendInSeconds - 1) }
                     is CustomerScreen.ResetPassword -> current.takeIf { it.resendInSeconds > 0 }?.let { it.copy(resendInSeconds = it.resendInSeconds - 1) }
+                    is CustomerScreen.EnterCode -> current.takeIf { it.resendInSeconds > 0 }?.let { it.copy(resendInSeconds = it.resendInSeconds - 1) }
                     else -> null
                 } ?: break
                 _state.update { it.copy(screen = next) }
@@ -390,7 +473,7 @@ class CustomerViewModel(
         const val CODE_LENGTH = 6
         const val MIN_PASSWORD = 8
 
-        /** The server waits a minute between codes. */
+        /** The server waits a minute between codes (Firebase has its own limits). */
         private const val RESEND_SECONDS = 60
         private const val EMAIL_NOT_VERIFIED = "email_not_verified"
     }

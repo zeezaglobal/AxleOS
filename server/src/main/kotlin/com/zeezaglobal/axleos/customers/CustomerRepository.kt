@@ -24,6 +24,12 @@ class CustomerRepository {
         if (branchIds.isEmpty()) emptyList()
         else toDtos(Customers.selectAll().where { Customers.branchId inList branchIds })
 
+    /** The same person at every workshop that has their number. */
+    fun listByPhone(phone: String): List<CustomerDto> = toDtos(Customers.selectAll().where { Customers.phone eq phone })
+
+    /** Everyone a signed-in customer may see: records with their phone number or email (see CustomerPrincipal). */
+    fun listForCustomerKey(key: String): List<CustomerDto> = if ('@' in key) listByEmail(key) else listByPhone(key)
+
     /** The same person at every workshop that has their (lowercase) email. */
     fun listByEmail(email: String): List<CustomerDto> =
         if (email.isBlank()) emptyList() else toDtos(Customers.selectAll().where { Customers.email eq email })

@@ -408,12 +408,12 @@ function AddCustomer({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => v
   }
 
   return (
-    <Modal title="Add a customer" subtitle="The customer signs in to the AxleOS app with this email to see their vehicles." onClose={onClose} busy={save.busy}>
+    <Modal title="Add a customer" subtitle="The customer signs in to the AxleOS app with this mobile number or email to see their vehicles." onClose={onClose} busy={save.busy}>
       <form onSubmit={submit} className="form">
         <BranchField branches={ws.branches} value={branchId} onChange={setBranchId} />
         <Field label="Name" value={name} onChange={setName} autoFocus />
         <Field label="Mobile number" type="tel" inputMode="tel" value={phone} onChange={setPhone} hint="10-digit numbers get +91 added" />
-        <Field label="Email" type="email" value={email} onChange={setEmail} hint="They sign in to the app with it, and get quote codes there" />
+        <Field label="Email (optional)" type="email" value={email} onChange={setEmail} hint="Quote codes and updates go here instead of by text" />
         {canAddVehicle && (
           <label className="check">
             <input type="checkbox" checked={thenVehicle} onChange={(e) => setThenVehicle(e.target.checked)} />
@@ -427,10 +427,10 @@ function AddCustomer({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => v
   );
 }
 
-/** Required for new customers: it's how they sign in to the app and get quote codes. */
+/** Optional: with it they can sign in to the app by email and get quote codes there instead of by text. */
 function emailProblem(email: string): string | null {
   const value = email.trim();
-  if (!value) return "Enter the customer's email";
+  if (!value) return null;
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : 'Enter a valid email';
 }
 
@@ -454,11 +454,11 @@ export function EditCustomer({ ws, customer, onClose }: { ws: Workspace; custome
   }
 
   return (
-    <Modal title={`Edit ${customer.name}`} subtitle="They see every vehicle recorded under this email when they sign in to the AxleOS app." onClose={onClose} busy={save.busy}>
+    <Modal title={`Edit ${customer.name}`} subtitle="They see every vehicle recorded under this number or email when they sign in to the AxleOS app." onClose={onClose} busy={save.busy}>
       <form onSubmit={submit} className="form">
         <Field label="Name" value={name} onChange={setName} />
         <Field label="Mobile number" type="tel" inputMode="tel" value={phone} onChange={setPhone} hint="10-digit numbers get +91 added" />
-        <Field label="Email" type="email" value={email} onChange={setEmail} autoFocus={!customer.email} />
+        <Field label="Email (optional)" type="email" value={email} onChange={setEmail} />
         <ErrorText error={save.error} />
         <Actions busy={save.busy} onClose={onClose} label="Save" />
       </form>
@@ -566,7 +566,7 @@ function WalkIn({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => void; 
         ) : (
           <>
             <Field label="Customer name" value={name} onChange={setName} hint={digits.length >= 10 ? 'New customer' : undefined} />
-            <Field label="Email" type="email" value={email} onChange={setEmail} hint="They sign in to the app with it" />
+            <Field label="Email (optional)" type="email" value={email} onChange={setEmail} hint="Quote codes and updates go here instead of by text" />
           </>
         )}
         <VehicleFields values={values} set={setValues} />

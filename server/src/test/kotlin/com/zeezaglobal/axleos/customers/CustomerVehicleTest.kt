@@ -98,8 +98,9 @@ class CustomerVehicleTest {
 
         assertEquals(HttpStatusCode.Conflict, client.addCustomer(token, CreateCustomerRequest(branchId, "Anu 2", "98470 12345", "anu@mail.test")).status)
         assertEquals(HttpStatusCode.BadRequest, client.addCustomer(token, CreateCustomerRequest(branchId, "Bad", "12")).status)
-        // The email is how they sign in to the app, so it's required.
-        assertEquals(HttpStatusCode.BadRequest, client.addCustomer(token, CreateCustomerRequest(branchId, "No Mail", "9847000001")).status)
+        // The email is optional (they can sign in with their number), but must be valid when given.
+        assertEquals(HttpStatusCode.Created, client.addCustomer(token, CreateCustomerRequest(branchId, "No Mail", "9847000001")).status)
+        assertEquals(HttpStatusCode.BadRequest, client.addCustomer(token, CreateCustomerRequest(branchId, "Bad Mail", "9847000002", "not-an-email")).status)
         assertEquals(HttpStatusCode.BadRequest, client.addCustomer(token, CreateCustomerRequest(branchId, "", "9847000000")).status)
 
         client.addVehicle(token, CreateVehicleRequest(customer.id, "KL07AB1234", "Honda", "City"))

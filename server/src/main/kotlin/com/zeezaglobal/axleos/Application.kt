@@ -10,16 +10,25 @@ import com.zeezaglobal.axleos.branches.BranchRepository
 import com.zeezaglobal.axleos.branches.BranchService
 import com.zeezaglobal.axleos.branches.branchRoutes
 import com.zeezaglobal.axleos.config.AppConfig
+import com.zeezaglobal.axleos.config.firebaseApp
 import com.zeezaglobal.axleos.customerapp.CustomerAppService
 import com.zeezaglobal.axleos.customerapp.CustomerRefreshTokenRepository
 import com.zeezaglobal.axleos.customerapp.CustomerAccountRepository
 import com.zeezaglobal.axleos.customerapp.EmailCodeRepository
 import com.zeezaglobal.axleos.customerapp.EmailSender
+import com.zeezaglobal.axleos.customerapp.EmulatorSmsSender
+import com.zeezaglobal.axleos.customerapp.FirebasePhoneTokenVerifier
 import com.zeezaglobal.axleos.customerapp.GoogleIdTokenChecker
 import com.zeezaglobal.axleos.customerapp.GoogleTokenVerifier
 import com.zeezaglobal.axleos.customerapp.LogEmailSender
+import com.zeezaglobal.axleos.customerapp.LogSmsSender
+import com.zeezaglobal.axleos.customerapp.Msg91SmsSender
 import com.zeezaglobal.axleos.customerapp.NoGoogleSignIn
+import com.zeezaglobal.axleos.customerapp.PhoneTokenVerifier
+import com.zeezaglobal.axleos.customerapp.SmsSender
 import com.zeezaglobal.axleos.customerapp.SmtpEmailSender
+import com.zeezaglobal.axleos.customerapp.WhatsAppFirstSender
+import com.zeezaglobal.axleos.customerapp.WhatsAppSender
 import com.zeezaglobal.axleos.customerapp.customerAppRoutes
 import com.zeezaglobal.axleos.customers.CustomerPhoneFixer
 import com.zeezaglobal.axleos.customers.CustomerRepository
@@ -66,16 +75,31 @@ val AppJson = Json {
     explicitNulls = false
 }
 
+/** WhatsApp (Meta Cloud API) for the messages it has templates for; SMS or the development stand-ins otherwise. */
+fun customerMessages(config: AppConfig): SmsSender {
+    val msg91 = config.msg91?.let(::Msg91SmsSender)
+    val sms = msg91 ?: if (config.smsToEmulator) EmulatorSmsSender() else LogSmsSender()
+    val whatsApp = config.whatsApp?.let(::WhatsAppSender) ?: return sms
+    return WhatsAppFirstSender(whatsApp, sms, smsDelivers = msg91 != null)
+}
+
 /**
- * @param email how codes and links reach customers; SMTP when SMTP_HOST is set, else only logged.
+ * @param email how codes and links reach customers with an email; SMTP when SMTP_HOST is set, else only logged.
+ * @param sms how codes and job updates reach customers by phone: on WhatsApp (Meta Cloud API) when
+ *   WHATSAPP_* is set up; texts through MSG91 SMS when its templates are set; otherwise only logged
+ *   (and with SMS_TO_EMULATOR=true also delivered to running Android emulators).
  * @param google checks Google sign-in tokens; off unless GOOGLE_CLIENT_IDS is set.
  * @param push how notifications reach the customer app; Firebase when FIREBASE_CREDENTIALS is set, else only logged.
+ * @param phoneTokens checks the customer app's Firebase Phone Auth sign-ins; needs FIREBASE_CREDENTIALS too.
  */
 fun Application.module(
     config: AppConfig = AppConfig.fromEnv(),
     email: EmailSender = config.smtp?.let(::SmtpEmailSender) ?: LogEmailSender(),
+    sms: SmsSender = customerMessages(config),
     google: GoogleTokenVerifier = config.googleClientIds.takeIf { it.isNotEmpty() }?.let(::GoogleIdTokenChecker) ?: NoGoogleSignIn,
     push: PushSender = config.firebaseCredentialsPath?.let(::FcmPushSender) ?: LogPushSender(),
+    phoneTokens: PhoneTokenVerifier = config.firebaseCredentialsPath?.let { FirebasePhoneTokenVerifier(firebaseApp(it)) }
+        ?: PhoneTokenVerifier.NotConfigured,
 ) {
     val db = AppDatabase(config.database)
     val users = UserRepository()
@@ -103,12 +127,12 @@ fun Application.module(
     val vehicleService = VehicleService(db, vehicleRepository, customerService, customerRepository, branches, notificationService)
     val customerAppService = CustomerAppService(
         db, tokens, hasher, CustomerAccountRepository(), EmailCodeRepository(), CustomerRefreshTokenRepository(),
-        customerRepository, vehicleRepository, branches, email, google,
+        customerRepository, vehicleRepository, branches, email, google, sms, config.defaultCountryCode, phoneTokens,
     )
 
     val jobService = JobService(
         db, JobRepository(), vehicleRepository, customerRepository, users, branches,
-        VideoStore(config.mediaDir, config.maxVideoBytes), notificationService, customerAppService, email, config.publicWebUrl,
+        VideoStore(config.mediaDir, config.maxVideoBytes), notificationService, customerAppService, email, sms, config.publicWebUrl,
     )
 
     routing {

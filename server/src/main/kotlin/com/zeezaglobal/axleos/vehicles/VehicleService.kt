@@ -14,6 +14,7 @@ import com.zeezaglobal.axleos.customers.CustomerRepository
 import com.zeezaglobal.axleos.customers.CustomerService
 import com.zeezaglobal.axleos.db.AppDatabase
 import com.zeezaglobal.axleos.notifications.NotificationService
+import com.zeezaglobal.axleos.notifications.customerKeys
 import com.zeezaglobal.axleos.plugins.BadRequest
 import com.zeezaglobal.axleos.plugins.Conflict
 import com.zeezaglobal.axleos.plugins.NotFound
@@ -82,24 +83,24 @@ class VehicleService(
         val note = request.note.trim()
         if (note.length > 300) throw BadRequest("Note must be at most 300 characters")
 
-        val (vehicle, email, workshop) = db.query {
+        val (vehicle, keys, workshop) = db.query {
             val current = vehicles.findById(id)
             if (current == null || !actor.canAccessBranch(current.branchId)) throw NotFound("Vehicle not found")
             vehicles.updateStatus(id, request.status, note)
             Triple(
                 vehicles.findById(id)!!,
-                customers.findById(current.customerId)?.email?.takeIf { it.isNotBlank() },
+                customers.findById(current.customerId)?.let(::customerKeys).orEmpty(),
                 branches.findById(current.branchId)?.name,
             )
         }
-        if (email != null) {
+        if (keys.isNotEmpty()) {
             val body = buildString {
                 append(request.status.customerMessage)
                 if (note.isNotEmpty()) append("\nNote: ").append(note)
                 workshop?.let { append("\n— ").append(it) }
             }
             notifications.notify(
-                listOf(email),
+                keys,
                 NotificationKind.VEHICLE_STATUS,
                 title = "${vehicle.registrationNumber} · ${request.status.displayName}",
                 body = body.take(1000),

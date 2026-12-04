@@ -21,7 +21,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.zeezaglobal.axleos.SERVER_PORT
 import com.zeezaglobal.axleos.api.VideoKind
 import com.zeezaglobal.axleos.mechanic.data.MechanicApi
 import com.zeezaglobal.axleos.mechanic.data.MechanicSession
@@ -37,8 +36,8 @@ import com.zeezaglobal.axleos.ui.AxleTheme
 import com.zeezaglobal.axleos.ui.SplashScreen
 import java.io.File
 
-/** Same as the customer app: on a phone, `adb reverse tcp:8080 tcp:8080` makes the PC's server "localhost". */
-private const val SERVER_URL = "http://localhost:$SERVER_PORT"
+/** Set at build time, same as the customer app (axleos.serverUrl Gradle property; default localhost:8080 via adb reverse). */
+private val SERVER_URL = BuildConfig.SERVER_URL
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

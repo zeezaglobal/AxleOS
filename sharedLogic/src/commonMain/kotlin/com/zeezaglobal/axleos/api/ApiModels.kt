@@ -160,7 +160,18 @@ data class CreateVehicleRequest(
     val color: String = "",
 )
 
-// ---- Customer app (email + password, or Google) ----
+// ---- Customer app: phone (code or Firebase), email + password, or Google ----
+
+/** Asks the server to send a sign-in code to this mobile number (WhatsApp or SMS). */
+@Serializable
+data class RequestCodeRequest(val phone: String)
+
+@Serializable
+data class VerifyCodeRequest(val phone: String, val code: String)
+
+/** Sign-in after Firebase Phone Auth checked the code: the Firebase ID token proves the phone number. */
+@Serializable
+data class FirebaseSignInRequest(val idToken: String)
 
 /** Creates an account; a code is emailed to confirm the address before it can be used. */
 @Serializable
@@ -181,21 +192,22 @@ data class EmailRequest(val email: String)
 @Serializable
 data class ResetCustomerPasswordRequest(val email: String, val code: String, val newPassword: String)
 
-/** The ID token from Google sign-in on the phone (Credential Manager on Android). */
 /** Which customer sign-in methods the server offers. */
 @Serializable
 data class CustomerAuthOptions(val google: Boolean = false)
 
+/** The ID token from Google sign-in on the phone (Credential Manager on Android). */
 @Serializable
 data class GoogleSignInRequest(val idToken: String)
 
 /**
- * The signed-in customer. Their identity is their verified email address; they see every vehicle
- * a workshop recorded under that email.
+ * The signed-in customer: they signed in with either a verified phone number or a verified email
+ * (the other is empty), and see every vehicle a workshop recorded under it.
  */
 @Serializable
 data class CustomerProfile(
-    val email: String,
+    val phone: String = "",
+    val email: String = "",
     /** The name on the account, or from a workshop's records. */
     val name: String,
     /** Workshops that have this customer on record. */

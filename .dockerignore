@@ -1,0 +1,17 @@
+.git
+.github
+.idea
+.claude
+.run
+.gradle
+.kotlin
+**/build
+**/node_modules
+**/*.iml
+local.properties
+iosApp
+brand
+server/data
+**/google-services.json
+*firebase-adminsdk*.json
+server/firebase*.json

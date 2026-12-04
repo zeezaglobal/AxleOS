@@ -50,6 +50,12 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "1.0"
+
+        // Where the app reaches the AxleOS API. Default: the PC's server through
+        // `adb reverse tcp:8080 tcp:8080`. Build against the live server with
+        // -Paxleos.serverUrl=https://api.zeezaglobal.ca
+        val serverUrl = providers.gradleProperty("axleos.serverUrl").getOrElse("http://localhost:8080")
+        buildConfigField("String", "SERVER_URL", "\"${serverUrl.trimEnd('/')}\"")
     }
     packaging {
         resources {
@@ -68,5 +74,6 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }

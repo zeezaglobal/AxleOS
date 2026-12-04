@@ -17,7 +17,11 @@ import com.zeezaglobal.axleos.api.VerifyEmailRequest
 import com.zeezaglobal.axleos.customerapp.EmailSender
 import com.zeezaglobal.axleos.customerapp.GoogleTokenVerifier
 import com.zeezaglobal.axleos.customerapp.LogEmailSender
+import com.zeezaglobal.axleos.customerapp.LogSmsSender
 import com.zeezaglobal.axleos.customerapp.NoGoogleSignIn
+import com.zeezaglobal.axleos.customerapp.PhoneTokenVerifier
+import com.zeezaglobal.axleos.customerapp.SmsMessage
+import com.zeezaglobal.axleos.customerapp.SmsSender
 import com.zeezaglobal.axleos.notifications.LogPushSender
 import com.zeezaglobal.axleos.notifications.PushSender
 import io.ktor.client.HttpClient
@@ -61,11 +65,13 @@ fun testConfig(loginAttemptsPerMinute: Int = 1_000) = AppConfig(
 fun authTest(
     config: AppConfig = testConfig(),
     email: EmailSender = LogEmailSender(),
+    sms: SmsSender = LogSmsSender(),
     google: GoogleTokenVerifier = NoGoogleSignIn,
     push: PushSender = LogPushSender(),
+    phoneTokens: PhoneTokenVerifier = PhoneTokenVerifier.NotConfigured,
     block: suspend ApplicationTestBuilder.(HttpClient) -> Unit,
 ) = testApplication {
-    application { module(config, email, google, push) }
+    application { module(config, email, sms, google, push, phoneTokens) }
     val client = createClient { install(ContentNegotiation) { json(AppJson) } }
     block(client)
 }
@@ -108,6 +114,16 @@ suspend fun HttpClient.createUser(token: String, email: String, role: Role, bran
     val response = createUserRaw(token, email, role, branchIds)
     assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
     return response.body()
+}
+
+/** Keeps every text (WhatsApp/SMS), and the last code sent to each phone. */
+class FakeSms : SmsSender {
+    val codes = mutableMapOf<String, String>()
+    val messages = mutableListOf<Pair<String, String>>()
+    override suspend fun send(phone: String, message: SmsMessage) {
+        messages += phone to message.text
+        if (message is SmsMessage.LoginCode) codes[phone] = message.code
+    }
 }
 
 /** Keeps every email, and the last code sent to each address. */

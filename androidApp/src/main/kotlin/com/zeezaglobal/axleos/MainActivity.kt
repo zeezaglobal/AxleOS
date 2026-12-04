@@ -11,16 +11,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
+import com.zeezaglobal.axleos.auth.FirebasePhoneVerifier
 import com.zeezaglobal.axleos.push.FcmPushClient
 import com.zeezaglobal.axleos.push.PushNotifications
 import com.zeezaglobal.axleos.ui.AxleTheme
 import com.zeezaglobal.axleos.ui.SplashScreen
 
 /**
- * The phone reaches the server through "localhost" after `adb reverse tcp:8080 tcp:8080`,
- * which forwards the phone's port 8080 to the PC running the Ktor server.
+ * Set at build time (axleos.serverUrl Gradle property). The default, "http://localhost:8080", reaches
+ * the PC's Ktor server after `adb reverse tcp:8080 tcp:8080`.
  */
-private const val SERVER_URL = "http://localhost:$SERVER_PORT"
+private val SERVER_URL = BuildConfig.SERVER_URL
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,6 +31,9 @@ class MainActivity : ComponentActivity() {
         val tokenStore = FileTokenStore(applicationContext)
         FcmPushClient.attach(this)
         val push = FcmPushClient(this)
+        FirebasePhoneVerifier.attach(this)
+        // Google sends and checks the sign-in code (Firebase Phone Auth).
+        val phoneVerifier = FirebasePhoneVerifier.create(applicationContext)
         PushNotifications.createChannels(this)
         val google = BuildConfig.GOOGLE_WEB_CLIENT_ID.takeIf { it.isNotBlank() }?.let { CredentialManagerGoogleSignIn(this, it) }
         setContent {
@@ -38,7 +42,7 @@ class MainActivity : ComponentActivity() {
                 if (showSplash) {
                     SplashScreen(logo = painterResource(R.drawable.axle_logo)) { showSplash = false }
                 } else {
-                    App(serverUrl = SERVER_URL, tokenStore = tokenStore, push = push, google = google)
+                    App(serverUrl = SERVER_URL, tokenStore = tokenStore, push = push, phoneVerifier = phoneVerifier, google = google)
                 }
             }
         }

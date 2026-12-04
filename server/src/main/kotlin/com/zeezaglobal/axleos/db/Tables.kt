@@ -104,8 +104,9 @@ object CustomerAccounts : Table("customer_accounts") {
 }
 
 /**
- * The latest one-time code per purpose and email (confirm the address, reset the password, answer
- * a quote from the link page), stored only as an HMAC. [key] is "PURPOSE:email".
+ * The latest one-time code per purpose and address (confirm an email, reset a password, sign in by
+ * phone, answer a quote from the link page), stored only as an HMAC. [key] is "PURPOSE:address",
+ * where the address is an email or a phone number.
  */
 object EmailCodes : Table("email_codes") {
     val key = varchar("code_key", 280)
@@ -117,10 +118,13 @@ object EmailCodes : Table("email_codes") {
     override val primaryKey = PrimaryKey(key)
 }
 
-/** Customer app sessions. Like [RefreshTokens], but keyed by the customer's verified email. */
-object CustomerRefreshTokens : Table("customer_sessions") {
+/**
+ * Customer app sessions. Like [RefreshTokens], but keyed by who signed in: their verified phone
+ * number ("+919847012345") or email (see CustomerPrincipal).
+ */
+object CustomerRefreshTokens : Table("customer_auth_sessions") {
     val id = varchar("id", 36)
-    val email = varchar("email", 254).index()
+    val customerKey = varchar("customer_key", 254).index()
     val tokenHash = varchar("token_hash", 64).uniqueIndex()
     val expiresAt = long("expires_at")
     val revoked = bool("revoked").default(false)
@@ -129,9 +133,9 @@ object CustomerRefreshTokens : Table("customer_sessions") {
 }
 
 /** Firebase Cloud Messaging tokens of the customer app, one row per installed app. */
-object DeviceTokens : Table("customer_devices") {
+object DeviceTokens : Table("customer_push_devices") {
     val token = varchar("token", 512)
-    val email = varchar("email", 254).index()
+    val customerKey = varchar("customer_key", 254).index()
     val platform = varchar("platform", 10)
     val updatedAt = long("updated_at")
 
@@ -139,9 +143,9 @@ object DeviceTokens : Table("customer_devices") {
 }
 
 /** The customer's in-app inbox. Every push is also saved here, so nothing is lost if a push fails. */
-object CustomerNotifications : Table("customer_inbox") {
+object CustomerNotifications : Table("customer_inbox_items") {
     val id = varchar("id", 36)
-    val email = varchar("email", 254).index()
+    val customerKey = varchar("customer_key", 254).index()
     val kind = varchar("kind", 20)
     val title = varchar("title", 120)
     val body = varchar("body", 1000)

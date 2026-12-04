@@ -55,7 +55,14 @@ fun UserPrincipal.canView(user: UserRecord): Boolean {
     return role.isGlobal || user.branchIds.any { it in branchIds }
 }
 
-/** A signed-in customer-app user. They can only ever reach records with this verified email (lowercase). */
-data class CustomerPrincipal(val email: String)
+/**
+ * A signed-in customer-app user. [key] is what they proved they own: a phone number in
+ * international format ("+919847012345") or a lowercase email. They only reach customer records
+ * with that phone number or email.
+ */
+data class CustomerPrincipal(val key: String) {
+    val email: String? get() = key.takeIf { '@' in it }
+    val phone: String? get() = key.takeIf { '@' !in it }
+}
 
 fun ApplicationCall.currentCustomer(): CustomerPrincipal = principal<CustomerPrincipal>() ?: throw Unauthorized()

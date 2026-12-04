@@ -17,6 +17,7 @@ import com.zeezaglobal.axleos.api.VehicleStatus
 import com.zeezaglobal.axleos.api.VideoKind
 import com.zeezaglobal.axleos.api.formatRupees
 import com.zeezaglobal.axleos.auth.Permission
+import com.zeezaglobal.axleos.auth.CustomerPrincipal
 import com.zeezaglobal.axleos.auth.Role
 import com.zeezaglobal.axleos.auth.UserPrincipal
 import com.zeezaglobal.axleos.auth.canAccessBranch
@@ -25,6 +26,8 @@ import com.zeezaglobal.axleos.auth.requireBranchAccess
 import com.zeezaglobal.axleos.branches.BranchRepository
 import com.zeezaglobal.axleos.customerapp.CustomerAppService
 import com.zeezaglobal.axleos.customerapp.EmailSender
+import com.zeezaglobal.axleos.customerapp.SmsMessage
+import com.zeezaglobal.axleos.customerapp.SmsSender
 import com.zeezaglobal.axleos.customers.CustomerRepository
 import com.zeezaglobal.axleos.db.AppDatabase
 import com.zeezaglobal.axleos.notifications.NotificationService
@@ -35,6 +38,7 @@ import com.zeezaglobal.axleos.plugins.Unauthorized
 import com.zeezaglobal.axleos.users.UserRepository
 import com.zeezaglobal.axleos.vehicles.VehicleRepository
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.security.SecureRandom
@@ -43,7 +47,8 @@ import java.util.UUID
 
 /**
  * Service jobs (see api/Jobs.kt): staff assign a mechanic, the mechanic sends videos and a quote,
- * the customer answers. Each step the customer should know about goes to them by push, inbox and email.
+ * the customer answers. Each step the customer should know about goes to them by push and inbox, and
+ * by email when the workshop has their email, otherwise by WhatsApp/SMS.
  */
 class JobService(
     private val db: AppDatabase,
@@ -56,6 +61,7 @@ class JobService(
     private val notifications: NotificationService,
     private val customerApp: CustomerAppService,
     private val email: EmailSender,
+    private val sms: SmsSender,
     private val publicWebUrl: String,
 ) {
     private val log = LoggerFactory.getLogger(JobService::class.java)
@@ -231,17 +237,17 @@ class JobService(
 
     // ---- Customer (app) ----
 
-    /** Jobs on every vehicle recorded under the customer's email, newest first. */
-    suspend fun customerJobs(email: String): List<CustomerJobView> = db.query {
-        val customerIds = customers.listByEmail(email).map { it.id }
+    /** Jobs on every vehicle recorded under the phone number or email the customer signed in with, newest first. */
+    suspend fun customerJobs(customer: CustomerPrincipal): List<CustomerJobView> = db.query {
+        val customerIds = customers.listForCustomerKey(customer.key).map { it.id }
         val vehicleIds = vehicles.listForCustomers(customerIds).map { it.id }
         jobs.listForVehicles(vehicleIds).sortedByDescending { it.createdAt }.map(::toCustomerView)
     }
 
-    suspend fun respondAsCustomer(email: String, jobId: String, request: QuoteResponseRequest): CustomerJobView {
+    suspend fun respondAsCustomer(customer: CustomerPrincipal, jobId: String, request: QuoteResponseRequest): CustomerJobView {
         val job = db.query {
             val job = jobs.findById(jobId)
-            if (job == null || vehicleOf(job).customerEmail.lowercase() != email) throw NotFound("Job not found")
+            if (job == null || !belongsTo(vehicleOf(job), customer)) throw NotFound("Job not found")
             job
         }
         return respond(job, request.accept, request.comment)
@@ -251,18 +257,18 @@ class JobService(
 
     suspend fun linkView(token: String): CustomerJobView = db.query { toCustomerView(byLink(token)) }
 
-    /** Emails a code to the customer, to confirm it's them before they answer a quote. */
+    /**
+     * Sends the customer a code, to confirm it's them before they answer a quote: by email when the
+     * workshop has it, otherwise by WhatsApp/SMS to their number.
+     */
     suspend fun linkRequestCode(token: String) {
-        val address = db.query { vehicleOf(byLink(token)).customerEmail }
-        if (address.isBlank()) throw BadRequest("The workshop has no email for you. Ask them to add it, or answer by phone.")
+        val address = db.query { codeAddress(vehicleOf(byLink(token))) }
         customerApp.sendQuoteCode(address)
     }
 
     suspend fun linkRespond(token: String, request: LinkQuoteResponseRequest): CustomerJobView {
-        val (job, address) = db.query { byLink(token).let { it to vehicleOf(it).customerEmail } }
-        if (address.isBlank() || !customerApp.useQuoteCode(address, request.code)) {
-            throw Unauthorized("That code is wrong or has expired")
-        }
+        val (job, address) = db.query { byLink(token).let { it to codeAddress(vehicleOf(it)) } }
+        if (!customerApp.useQuoteCode(address, request.code)) throw Unauthorized("That code is wrong or has expired")
         return respond(job, request.accept, request.comment)
     }
 
@@ -307,15 +313,14 @@ class JobService(
         return view
     }
 
-    /** Email (with the link) plus push and inbox. A failed email is logged: the push and inbox still work. */
+    /**
+     * Push and inbox (wherever they signed in: by phone or email), plus the link by email, or by
+     * WhatsApp/SMS when the workshop has no email. A failed message is logged: the push and inbox still work.
+     */
     private suspend fun tellCustomer(job: JobDto, title: String, body: String) {
         val address = db.query { vehicles.findById(job.vehicleId)?.customerEmail.orEmpty().lowercase() }
-        if (address.isBlank()) {
-            log.info("No email for the customer of job {}: they only see it through the link", job.id)
-            return
-        }
         notifications.notify(
-            listOf(address),
+            listOfNotNull(job.customerPhone, address.ifBlank { null }),
             NotificationKind.SERVICE_JOB,
             title = title.take(120),
             body = body.take(1000),
@@ -323,9 +328,12 @@ class JobService(
             extra = mapOf("jobId" to job.id, "link" to job.customerLink),
         )
         try {
-            email.send(address, "AxleOS: $title", body)
+            if (address.isNotBlank()) email.send(address, "AxleOS: $title", body)
+            else sms.send(job.customerPhone, SmsMessage.JobUpdate(title, body, job.customerLink))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            log.warn("Email to the customer failed for job {}", job.id, e)
+            log.warn("Message to the customer failed for job {}", job.id, e)
         }
     }
 
@@ -336,6 +344,12 @@ class JobService(
         if (job == null || job.mechanicId != actor.id) throw NotFound("Job not found")
         return job
     }
+
+    /** Where the link page's code goes: their email if the workshop has one, else their number. */
+    private fun codeAddress(vehicle: VehicleDto): String = vehicle.customerEmail.ifBlank { vehicle.customerPhone }
+
+    private fun belongsTo(vehicle: VehicleDto, customer: CustomerPrincipal): Boolean =
+        customer.key == vehicle.customerPhone || customer.key == vehicle.customerEmail.lowercase()
 
     private fun byLink(token: String): JobRecord = jobs.findByLinkToken(token) ?: throw NotFound("This link isn't valid")
 
@@ -379,6 +393,7 @@ class JobService(
             stage = job.stage,
             videos = shown.sortedBy { it.createdAt }.map { toVideoDto(job, it) },
             quote = jobs.quotes(job.id).firstOrNull { it.status != QuoteStatus.SUPERSEDED },
+            maskedPhone = "•••• " + vehicle.customerPhone.takeLast(4),
             maskedEmail = maskEmail(vehicle.customerEmail),
             createdAt = job.createdAt,
             updatedAt = job.updatedAt,

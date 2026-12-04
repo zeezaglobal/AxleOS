@@ -49,6 +49,7 @@ import com.zeezaglobal.axleos.api.QuoteItem
 import com.zeezaglobal.axleos.api.QuoteStatus
 import com.zeezaglobal.axleos.api.VideoKind
 import com.zeezaglobal.axleos.api.formatRupees
+import com.zeezaglobal.axleos.api.isVideoExpired
 import com.zeezaglobal.axleos.mechanic.MechanicState
 import com.zeezaglobal.axleos.mechanic.Upload
 import com.zeezaglobal.axleos.ui.EmailField
@@ -154,6 +155,7 @@ class JobActions(
 fun JobScreen(job: JobDto, state: MechanicState, actions: JobActions) {
     val upload = state.upload?.takeIf { it.jobId == job.id }
     val idle = !state.busy && state.upload == null
+    val liveVideos = job.videos.filter { !isVideoExpired(it.createdAt) }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(job.registrationNumber, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
@@ -186,9 +188,9 @@ fun JobScreen(job: JobDto, state: MechanicState, actions: JobActions) {
             item {
                 Step(1, "Introduce yourself", done = job.stage != JobStage.ASSIGNED, active = job.stage in INTRO_STAGES) {
                     Text("Record a short video: your name, and that you'll look after their ${job.vehicleName}.", style = MaterialTheme.typography.bodyMedium)
-                    Videos(job.videos.filter { it.kind == VideoKind.INTRO }, actions.onWatch)
+                    Videos(liveVideos.filter { it.kind == VideoKind.INTRO }, actions.onWatch)
                     if (job.stage in INTRO_STAGES) {
-                        val intros = job.videos.filter { it.kind == VideoKind.INTRO }
+                        val intros = liveVideos.filter { it.kind == VideoKind.INTRO }
                         val canSend = intros.isNotEmpty() && (job.stage == JobStage.ASSIGNED || intros.any { !it.sent })
                         Buttons(
                             record = if (intros.isEmpty()) "Record introduction" else "Record again",
@@ -206,7 +208,7 @@ fun JobScreen(job: JobDto, state: MechanicState, actions: JobActions) {
                     if (job.stage == JobStage.CHANGES_REQUESTED && latest != null) {
                         Banner("${job.customerName} asked: \"${latest.customerComment}\"", axleExtra().warningContainer)
                     }
-                    Videos(job.videos.filter { it.kind == VideoKind.INSPECTION }, actions.onWatch)
+                    Videos(liveVideos.filter { it.kind == VideoKind.INSPECTION }, actions.onWatch)
                     if (job.stage in QUOTE_STAGES) {
                         Text("Show the problem on video, then list the work and prices.", style = MaterialTheme.typography.bodyMedium)
                         SmallSecondaryButton("Record inspection video", modifier = Modifier.fillMaxWidth(), enabled = idle) { actions.onRecord(VideoKind.INSPECTION) }
@@ -215,7 +217,7 @@ fun JobScreen(job: JobDto, state: MechanicState, actions: JobActions) {
                             start = latest?.items.orEmpty(),
                             startNote = latest?.note.orEmpty(),
                             sendLabel = if (latest == null) "Send quote" else "Send new quote",
-                            enabled = idle && job.videos.any { it.kind == VideoKind.INSPECTION },
+                            enabled = idle && liveVideos.any { it.kind == VideoKind.INSPECTION },
                             onSend = actions.onSendQuote,
                         )
                     }
@@ -230,10 +232,10 @@ fun JobScreen(job: JobDto, state: MechanicState, actions: JobActions) {
             }
             item {
                 Step(4, "Send the finished work", done = job.stage == JobStage.COMPLETED, active = job.stage == JobStage.QUOTE_ACCEPTED) {
-                    Videos(job.videos.filter { it.kind == VideoKind.FINAL }, actions.onWatch)
+                    Videos(liveVideos.filter { it.kind == VideoKind.FINAL }, actions.onWatch)
                     if (job.stage == JobStage.QUOTE_ACCEPTED) {
                         Text("Record the fixed car, then send it. The customer is told it's ready for pickup.", style = MaterialTheme.typography.bodyMedium)
-                        val finals = job.videos.filter { it.kind == VideoKind.FINAL }
+                        val finals = liveVideos.filter { it.kind == VideoKind.FINAL }
                         Buttons(
                             record = if (finals.isEmpty()) "Record final video" else "Record again",
                             onRecord = { actions.onRecord(VideoKind.FINAL) },

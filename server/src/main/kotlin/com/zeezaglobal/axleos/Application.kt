@@ -37,6 +37,7 @@ import com.zeezaglobal.axleos.customers.customerRoutes
 import com.zeezaglobal.axleos.db.AppDatabase
 import com.zeezaglobal.axleos.jobs.JobRepository
 import com.zeezaglobal.axleos.jobs.JobService
+import com.zeezaglobal.axleos.jobs.VideoCleanup
 import com.zeezaglobal.axleos.jobs.VideoStore
 import com.zeezaglobal.axleos.jobs.jobRoutes
 import com.zeezaglobal.axleos.notifications.FcmPushSender
@@ -62,6 +63,7 @@ import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 fun main() {
@@ -130,10 +132,15 @@ fun Application.module(
         customerRepository, vehicleRepository, branches, email, google, sms, config.defaultCountryCode, phoneTokens,
     )
 
+    val jobRepository = JobRepository()
+    val videoStore = VideoStore(config.mediaDir, config.maxVideoBytes)
     val jobService = JobService(
-        db, JobRepository(), vehicleRepository, customerRepository, users, branches,
-        VideoStore(config.mediaDir, config.maxVideoBytes), notificationService, customerAppService, email, sms, config.publicWebUrl,
+        db, jobRepository, vehicleRepository, customerRepository, users, branches,
+        videoStore, notificationService, customerAppService, email, sms, config.publicWebUrl,
     )
+
+    // Videos vanish a week after upload; the first pass runs at startup so a restart catches up.
+    launch { VideoCleanup(db, jobRepository, videoStore).runLoop() }
 
     routing {
         get("/") {

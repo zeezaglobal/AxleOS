@@ -1,6 +1,8 @@
 package com.zeezaglobal.axleos.api
 
 import kotlinx.serialization.Serializable
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 
 /*
  * Service jobs: one visit of one vehicle, worked by one mechanic.
@@ -130,6 +132,17 @@ data class QuoteResponseRequest(val accept: Boolean, val comment: String = "")
 /** Answering from the link page: the SMS code proves it's the customer. */
 @Serializable
 data class LinkQuoteResponseRequest(val code: String, val accept: Boolean, val comment: String = "")
+
+/** A video is gone a week after it was uploaded — the server deletes it, and the apps hide it. */
+val VIDEO_RETENTION = 7.days
+
+/** True once [createdAtMillis] is at least [VIDEO_RETENTION] before [nowMillis]. */
+fun isVideoExpired(createdAtMillis: Long, nowMillis: Long): Boolean =
+    nowMillis - createdAtMillis >= VIDEO_RETENTION.inWholeMilliseconds
+
+/** Same check against the current time. */
+fun isVideoExpired(createdAtMillis: Long): Boolean =
+    isVideoExpired(createdAtMillis, Clock.System.now().toEpochMilliseconds())
 
 /** Formats paise as rupees, e.g. 125050 -> "₹1,250.50", 50000 -> "₹500". */
 fun formatRupees(paise: Long): String {

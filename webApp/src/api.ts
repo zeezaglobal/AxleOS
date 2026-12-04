@@ -154,6 +154,10 @@ export interface Quote {
 
 export interface JobVideo { id: string; kind: VideoKind; url: string; sizeBytes: number; createdAt: number; sent: boolean }
 
+/** Videos vanish a week after upload — keep in step with VIDEO_RETENTION in sharedLogic api/Jobs.kt. */
+export const VIDEO_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+export const isVideoExpired = (video: JobVideo, now = Date.now()) => now - video.createdAt >= VIDEO_RETENTION_MS;
+
 export interface Job {
   id: string;
   branchId: string;

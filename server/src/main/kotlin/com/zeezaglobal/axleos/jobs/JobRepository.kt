@@ -6,6 +6,7 @@ import com.zeezaglobal.axleos.api.QuoteDto
 import com.zeezaglobal.axleos.api.QuoteItem
 import com.zeezaglobal.axleos.api.QuoteStatus
 import com.zeezaglobal.axleos.api.VideoKind
+import com.zeezaglobal.axleos.api.isVideoExpired
 import com.zeezaglobal.axleos.db.JobVideos
 import com.zeezaglobal.axleos.db.Jobs
 import com.zeezaglobal.axleos.db.Quotes
@@ -16,7 +17,9 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
@@ -87,11 +90,26 @@ class JobRepository {
 
     // ---- Videos ----
 
-    fun videos(jobId: String): List<VideoRecord> =
-        JobVideos.selectAll().where { JobVideos.jobId eq jobId }.map(::toVideo).sortedBy { it.createdAt }
+    /** Live videos only: expired ones are hidden everywhere, even before the cleanup pass deletes them. */
+    fun videos(jobId: String): List<VideoRecord> {
+        val now = System.currentTimeMillis()
+        return JobVideos.selectAll().where { JobVideos.jobId eq jobId }.map(::toVideo)
+            .filter { !isVideoExpired(it.createdAt, now) }.sortedBy { it.createdAt }
+    }
 
+    /** Null when the video doesn't exist — or when it's expired. */
     fun findVideo(jobId: String, videoId: String): VideoRecord? =
         JobVideos.selectAll().where { (JobVideos.jobId eq jobId) and (JobVideos.id eq videoId) }.map(::toVideo).singleOrNull()
+            ?.takeUnless { isVideoExpired(it.createdAt, System.currentTimeMillis()) }
+
+    /** Videos uploaded before [cutoff] (epoch ms), for the cleanup pass. */
+    fun expiredVideos(cutoff: Long): List<VideoRecord> =
+        JobVideos.selectAll().where { JobVideos.createdAt less cutoff }.map(::toVideo)
+
+    /** Removes one video row (the cleanup pass deletes the file first). */
+    fun deleteVideo(videoId: String) {
+        JobVideos.deleteWhere { JobVideos.id eq videoId }
+    }
 
     fun addVideo(jobId: String, videoId: String, kind: VideoKind, fileName: String, sizeBytes: Long): VideoRecord {
         JobVideos.insert {

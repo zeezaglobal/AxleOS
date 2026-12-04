@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { CustomerJobView, errorMessage, formatRupees, JOB_STAGE_LABELS, JobStage, JobVideo, linkApi, videoSrc } from '../api.ts';
+import { CustomerJobView, errorMessage, formatRupees, isVideoExpired, JOB_STAGE_LABELS, JobStage, JobVideo, linkApi, videoSrc } from '../api.ts';
 import { ErrorText, SubmitButton } from '../components/ui.tsx';
 
 /**
@@ -18,9 +18,10 @@ export function JobLinkPage({ token }: { token: string }) {
   if (loadError) return <div className="link-page"><div className="card"><h1>AxleOS</h1><p className="error">{loadError}</p></div></div>;
   if (!job) return <div className="center muted">Loading…</div>;
 
-  const intro = job.videos.find((v) => v.kind === 'INTRO');
-  const inspections = job.videos.filter((v) => v.kind === 'INSPECTION');
-  const final = job.videos.find((v) => v.kind === 'FINAL');
+  const liveVideos = job.videos.filter((v) => !isVideoExpired(v));
+  const intro = liveVideos.find((v) => v.kind === 'INTRO');
+  const inspections = liveVideos.filter((v) => v.kind === 'INSPECTION');
+  const final = liveVideos.find((v) => v.kind === 'FINAL');
 
   return (
     <div className="link-page">

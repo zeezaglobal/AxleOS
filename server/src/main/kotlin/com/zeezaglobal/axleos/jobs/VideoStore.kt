@@ -46,6 +46,13 @@ class VideoStore(dir: String, private val maxBytes: Long) {
     /** The stored file, or null if it's gone. */
     fun file(fileName: String): File? = File(root, fileName).takeIf { it.isFile && it.canonicalPath.startsWith(root.canonicalPath) }
 
+    /** Deletes the stored file. True when nothing remains — including when the file was already gone. */
+    fun delete(fileName: String): Boolean {
+        val file = File(root, fileName)
+        if (!file.canonicalPath.startsWith(root.canonicalPath)) return false
+        return !file.exists() || file.delete()
+    }
+
     private companion object {
         val EXTENSIONS = mapOf(
             "video/mp4" to "mp4",

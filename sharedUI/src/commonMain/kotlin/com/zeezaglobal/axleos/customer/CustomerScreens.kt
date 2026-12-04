@@ -70,6 +70,7 @@ import com.zeezaglobal.axleos.api.QuoteDto
 import com.zeezaglobal.axleos.api.QuoteStatus
 import com.zeezaglobal.axleos.api.VideoKind
 import com.zeezaglobal.axleos.api.formatRupees
+import com.zeezaglobal.axleos.api.isVideoExpired
 import com.zeezaglobal.axleos.api.CustomerProfile
 import com.zeezaglobal.axleos.api.MyVehicleDto
 import com.zeezaglobal.axleos.api.NotificationKind
@@ -774,15 +775,16 @@ private fun JobScreen(
         },
     ) { padding ->
       PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.padding(padding).fillMaxSize()) {
+        val liveVideos = job.videos.filter { !isVideoExpired(it.createdAt) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text("Your mechanic: ${job.mechanicName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(customerStep(job), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (job.videos.isEmpty()) {
+            if (liveVideos.isEmpty()) {
                 item { Text("${job.mechanicName} will send you a short video introducing themself.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            items(job.videos, key = { it.id }) { video -> VideoRow(video, job.mechanicName) { uriHandler.openUri(serverUrl + video.url) } }
+            items(liveVideos, key = { it.id }) { video -> VideoRow(video, job.mechanicName) { uriHandler.openUri(serverUrl + video.url) } }
             job.quote?.let { quote -> item { QuoteCard(job, quote, busy, error, onRespond) } }
         }
       }

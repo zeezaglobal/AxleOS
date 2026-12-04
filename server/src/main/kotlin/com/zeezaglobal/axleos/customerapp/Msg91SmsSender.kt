@@ -94,7 +94,7 @@ class Msg91SmsSender(
         /** MSG91 wants the country code without "+", e.g. "919847012345". */
         fun mobile(phone: String): String = phone.filter(Char::isDigit)
 
-        private fun masked(phone: String) = phone.dropLast(4).replace(Regex("\\d"), "•") + phone.takeLast(4)
+        internal fun masked(phone: String) = phone.dropLast(4).replace(Regex("\\d"), "•") + phone.takeLast(4)
     }
 }
 

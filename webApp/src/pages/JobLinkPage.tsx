@@ -4,7 +4,7 @@ import { ErrorText, SubmitButton } from '../components/ui.tsx';
 
 /**
  * The page a customer opens from the SMS or push: /v/{token}. No sign-in to watch; answering the
- * quote needs a code texted to the number the workshop has, so a forwarded link can't approve work.
+ * quote needs a code sent (WhatsApp or SMS) to the number the workshop has, so a forwarded link can't approve work.
  */
 export function JobLinkPage({ token }: { token: string }) {
   const [job, setJob] = useState<CustomerJobView | null>(null);
@@ -151,7 +151,7 @@ function QuoteCard({ job, token, onAnswered }: { job: CustomerJobView; token: st
 
       {answer && (
         <form className="form" onSubmit={confirm}>
-          <p>We texted a 6-digit code to {job.maskedPhone}. Enter it to {answer.accept ? `accept ${formatRupees(quote.total)}` : 'send your request'}.</p>
+          <p>We sent a 6-digit code to {job.maskedPhone} on WhatsApp or by SMS. Enter it to {answer.accept ? `accept ${formatRupees(quote.total)}` : 'send your request'}.</p>
           <input className="code-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} autoFocus
             onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} aria-label="Code" />
           <div className="form-actions">

@@ -158,6 +158,10 @@ data class RequestCodeRequest(val phone: String)
 @Serializable
 data class VerifyCodeRequest(val phone: String, val code: String)
 
+/** Sign-in after Firebase Phone Auth checked the code: the Firebase ID token proves the phone number. */
+@Serializable
+data class FirebaseSignInRequest(val idToken: String)
+
 /** The signed-in customer. Their identity is their verified phone number. */
 @Serializable
 data class CustomerProfile(

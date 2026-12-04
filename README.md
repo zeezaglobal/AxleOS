@@ -4,7 +4,7 @@ This is a Kotlin Multiplatform project targeting Android, iOS, Web and a Ktor se
 
 | App | Who uses it | Sign-in |
 |---|---|---|
-| Customer app, Android and iOS ([sharedUI](./sharedUI/src/commonMain/kotlin)) | Customers: their vehicles, the mechanic's videos, quotes to accept | Mobile number + SMS code |
+| Customer app, Android and iOS ([sharedUI](./sharedUI/src/commonMain/kotlin)) | Customers: their vehicles, the mechanic's videos, quotes to accept | Mobile number + SMS code (Firebase Phone Auth on Android) |
 | Mechanic app, Android ([mechanicApp](./mechanicApp/src/main/kotlin)) | Mechanics: their jobs, videos for the customer, quotes | Email + password |
 | Web ([webApp](./webApp/src)) | Workshop staff: a different dashboard per role. Also the customer link page `/v/{link}` | Email + password |
 
@@ -61,8 +61,10 @@ Use the run configurations provided by the run widget in your IDE's toolbar. You
   `SERVER_URL` in [MainViewController.kt](./sharedUI/src/iosMain/kotlin/com/zeezaglobal/axleos/MainViewController.kt)
   to your Mac's Wi-Fi address.
 - Android app on a phone: run `adb reverse tcp:8080 tcp:8080` so the phone reaches the server at `localhost`.
-- Customer sign-in codes: without MSG91 settings (see [SMS](#sms-msg91)), codes are written to the
-  server log instead of being texted.
+- Customer sign-in codes: the Android app uses Firebase Phone Auth (see
+  [Customer sign-in](#customer-sign-in-firebase-phone-auth)); Firebase's test numbers work there.
+  iOS and the job link page ask the server instead, which sends the code on WhatsApp (see
+  [WhatsApp](#whatsapp-meta-cloud-api)) or by SMS, and without either writes it to the server log.
 
 ### Authentication and roles
 
@@ -91,10 +93,13 @@ Set these environment variables for anything beyond local development:
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | H2 file database in `server/data/` |
 | `SUPERADMIN_EMAIL` | `admin@axleos.local` |
 | `SUPERADMIN_PASSWORD` | generated and printed in the log once |
-| `FIREBASE_CREDENTIALS` | path to a Firebase service-account JSON; without it pushes are only logged |
+| `FIREBASE_CREDENTIALS` | path to a Firebase service-account JSON; without it pushes are only logged and the Android app's Firebase sign-in is refused |
 | `MSG91_AUTH_KEY`, `MSG91_OTP_TEMPLATE_ID` | unset: texts are only logged. Both set: codes are texted through MSG91 (see [SMS](#sms-msg91)) |
 | `MSG91_JOB_TEMPLATE_ID` | unset: job-update texts are only logged (push and inbox still work) |
 | `MSG91_SHORT_URL` | on; `false` sends job links unshortened |
+| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | unset: no WhatsApp. Set: messages with a template go on WhatsApp through Meta's Cloud API (see [WhatsApp](#whatsapp-meta-cloud-api)) |
+| `WHATSAPP_OTP_TEMPLATE`, `WHATSAPP_JOB_TEMPLATE` | the Authentication template for sign-in codes and the Utility template for job updates; at least one |
+| `WHATSAPP_LANGUAGE`, `WHATSAPP_API_VERSION` | `en`, `v23.0`; the templates' language code and the Graph API version |
 | `SMS_TO_EMULATOR` | off; `true` also delivers every SMS (codes, job links) to running Android emulators via adb (`ADB_PATH` if adb isn't in the Android SDK) |
 
 Endpoints: `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/change-password`,
@@ -102,6 +107,62 @@ Endpoints: `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`
 `/branches` (GET, POST, `GET/PATCH /branches/{id}`), `/customers` (GET `?branchId=`, POST,
 `GET /customers/{id}`) and `/vehicles` (GET `?branchId=` or `?customerId=`, POST, `GET /vehicles/{id}`).
 All except register, login, refresh and logout need `Authorization: Bearer <accessToken>`.
+
+### Customer sign-in (Firebase Phone Auth)
+
+The Android customer app signs in with [Firebase Phone Auth](https://firebase.google.com/docs/auth/android/phone-auth):
+Google texts the code and checks it (it handles India's DLT rules itself), then the app sends the
+Firebase ID token to `POST /customer-auth/firebase`. The server checks the token with the same
+service-account key as push (`FIREBASE_CREDENTIALS`), takes the verified number from it and issues
+the usual AxleOS tokens. Android can also read the SMS itself and sign in without typing the code.
+([FirebasePhoneVerifier](./androidApp/src/main/kotlin/com/zeezaglobal/axleos/auth/FirebasePhoneVerifier.kt),
+[PhoneTokenVerifier](./server/src/main/kotlin/com/zeezaglobal/axleos/customerapp/PhoneTokenVerifier.kt))
+
+Setup in the [Firebase console](https://console.firebase.google.com) for the project:
+
+1. Authentication → Sign-in method → enable **Phone**. Phone sign-in needs the Blaze
+   (pay-as-you-go) plan; Google bills each SMS.
+2. Project settings → the customer app (`com.zeezaglobal.axleos`) → add the **SHA-1 and SHA-256**
+   of every key the app is signed with (debug and release; Play App Signing's too).
+3. If the Android API key is restricted (Google Cloud → Credentials), add **Identity Toolkit API**
+   and **Token Service API** to its allowed APIs.
+4. Optional: Authentication → Sign-in method → Phone → test numbers with fixed codes, for testing
+   without real texts.
+
+Firebase Phone Auth covers sign-in in the Android app only. The iOS app and the job link page
+(accepting a quote in the browser) get their codes from the server, and job updates are sent by
+the server, on WhatsApp (see [WhatsApp](#whatsapp-meta-cloud-api)) or by SMS, besides push and
+the in-app inbox.
+
+### WhatsApp (Meta Cloud API)
+
+The server can send customers their sign-in codes (iOS app and the job link page) and job updates
+(the mechanic's introduction video, quotes, the customer's link) on WhatsApp, directly through
+Meta's [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api)
+([WhatsAppSender](./server/src/main/kotlin/com/zeezaglobal/axleos/customerapp/WhatsAppSender.kt)).
+Each kind needs its own template; a kind without one goes by SMS. If Meta refuses a message it
+goes by SMS instead when MSG91 SMS is set up; otherwise a sign-in code shows "We couldn't send the
+code" and a job update is only logged. A number without WhatsApp is accepted and fails later
+(WhatsApp Manager shows it). Push and the in-app inbox get every job update anyway.
+
+1. In [Meta for Developers](https://developers.facebook.com/apps), create an app (type Business)
+   linked to your Business portfolio and add the **WhatsApp** product. Complete business
+   verification in Business Settings.
+2. WhatsApp → API Setup: add your business phone number (one not used on the WhatsApp app) and
+   note its **Phone number ID** (an ID, not the number).
+3. In [WhatsApp Manager](https://business.facebook.com/wa/manage/message-templates/) create the
+   templates, language English, and wait for approval:
+   - Sign-in code: category **Authentication**, e.g. `axleos_login_code`, with the **Copy code**
+     button. Meta writes the text; the server fills in the code.
+   - Job update: category **Utility**, e.g. `axleos_job_update`, body `{{1}}` + new line + `{{2}}`.
+     The server fills in the title, then the message with the link, e.g. `{{1}}` = "Quote for
+     KL07AB1234: ₹3,300.00", `{{2}}` = "Ravi inspected your Swift. Approve: https://…".
+4. Business Settings → Users → System users: add a system user, give it the app and the WhatsApp
+   account, and generate a token (no expiry) with `whatsapp_business_messaging` and
+   `whatsapp_business_management`. The temporary token on API Setup expires in 24 hours.
+5. Set `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_OTP_TEMPLATE` and
+   `WHATSAPP_JOB_TEMPLATE` (plus `WHATSAPP_LANGUAGE` if the templates aren't `en`, e.g. `en_US`)
+   and restart the server.
 
 ### SMS (MSG91)
 
@@ -157,7 +218,7 @@ mute offers but keep status updates.
 
 1. Front desk, a manager or the owner clicks **Assign** on a vehicle (web) and picks a mechanic.
    The mechanic gets a push in the mechanic app.
-2. The mechanic records a short introduction video and sends it. The customer gets an SMS and a push
+2. The mechanic records a short introduction video and sends it. The customer gets a WhatsApp message (or SMS) and a push
    with a link to `PUBLIC_WEB_URL/v/{link}`, and sees the job in the customer app.
 3. The mechanic inspects the car, records what they found, and sends a quote (line items in ₹).
 4. The customer accepts or asks for changes, in the app or on the link page. The link page asks for

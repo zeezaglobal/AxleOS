@@ -10,7 +10,7 @@ import com.zeezaglobal.axleos.api.RegisterDeviceRequest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Signs the customer in with an SMS code, keeps them signed in, and loads their vehicles. */
+/** Signs the customer in (Firebase Phone Auth or a code the server texts), keeps them signed in, and loads their vehicles. */
 class CustomerSession(
     private val api: CustomerApi,
     private val tokenStore: TokenStore,
@@ -21,6 +21,9 @@ class CustomerSession(
     suspend fun requestCode(phone: String) = api.requestCode(phone.trim())
 
     suspend fun verify(phone: String, code: String): CustomerProfile = start(api.verify(phone.trim(), code.trim()))
+
+    /** After Firebase Phone Auth verified the number: [idToken] proves it to the server. */
+    suspend fun signInWithFirebase(idToken: String): CustomerProfile = start(api.firebaseSignIn(idToken))
 
     /** Signs back in with the saved refresh token, or returns null if there isn't a valid one. */
     suspend fun restore(): CustomerProfile? {

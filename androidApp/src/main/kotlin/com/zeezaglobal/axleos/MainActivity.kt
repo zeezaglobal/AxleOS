@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
+import com.zeezaglobal.axleos.auth.FirebasePhoneVerifier
 import com.zeezaglobal.axleos.push.FcmPushClient
 import com.zeezaglobal.axleos.push.PushNotifications
 import com.zeezaglobal.axleos.ui.AxleTheme
@@ -30,6 +31,9 @@ class MainActivity : ComponentActivity() {
         val tokenStore = FileTokenStore(applicationContext)
         FcmPushClient.attach(this)
         val push = FcmPushClient(this)
+        FirebasePhoneVerifier.attach(this)
+        // Google sends and checks the sign-in code (Firebase Phone Auth).
+        val phoneVerifier = FirebasePhoneVerifier.create(applicationContext)
         PushNotifications.createChannels(this)
         setContent {
             var showSplash by remember { mutableStateOf(true) }
@@ -37,7 +41,7 @@ class MainActivity : ComponentActivity() {
                 if (showSplash) {
                     SplashScreen(logo = painterResource(R.drawable.axle_logo)) { showSplash = false }
                 } else {
-                    App(serverUrl = SERVER_URL, tokenStore = tokenStore, push = push)
+                    App(serverUrl = SERVER_URL, tokenStore = tokenStore, push = push, phoneVerifier = phoneVerifier)
                 }
             }
         }

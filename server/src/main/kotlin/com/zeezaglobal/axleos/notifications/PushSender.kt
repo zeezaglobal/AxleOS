@@ -1,8 +1,6 @@
 package com.zeezaglobal.axleos.notifications
 
-import com.google.auth.oauth2.GoogleCredentials
-import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
+import com.zeezaglobal.axleos.config.firebaseApp
 import com.google.firebase.messaging.AndroidConfig
 import com.google.firebase.messaging.AndroidNotification
 import com.google.firebase.messaging.ApnsConfig
@@ -14,7 +12,6 @@ import com.google.firebase.messaging.Notification
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
-import java.io.FileInputStream
 
 /** Android notification channels; the app creates them with the same ids. */
 object PushChannels {
@@ -54,10 +51,7 @@ class FcmPushSender(credentialsPath: String) : PushSender {
     private val messaging: FirebaseMessaging
 
     init {
-        val credentials = FileInputStream(credentialsPath).use { GoogleCredentials.fromStream(it) }
-        val options = FirebaseOptions.builder().setCredentials(credentials).build()
-        val app = FirebaseApp.getApps().firstOrNull { it.name == APP_NAME } ?: FirebaseApp.initializeApp(options, APP_NAME)
-        messaging = FirebaseMessaging.getInstance(app)
+        messaging = FirebaseMessaging.getInstance(firebaseApp(credentialsPath))
         log.info("Push notifications: sending through Firebase Cloud Messaging")
     }
 
@@ -87,9 +81,5 @@ class FcmPushSender(credentialsPath: String) : PushSender {
             }
         }
         stale
-    }
-
-    private companion object {
-        const val APP_NAME = "axleos"
     }
 }

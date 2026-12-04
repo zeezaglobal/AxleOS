@@ -10,13 +10,18 @@ import com.zeezaglobal.axleos.branches.BranchRepository
 import com.zeezaglobal.axleos.branches.BranchService
 import com.zeezaglobal.axleos.branches.branchRoutes
 import com.zeezaglobal.axleos.config.AppConfig
+import com.zeezaglobal.axleos.config.firebaseApp
 import com.zeezaglobal.axleos.customerapp.CustomerAppService
 import com.zeezaglobal.axleos.customerapp.CustomerRefreshTokenRepository
 import com.zeezaglobal.axleos.customerapp.EmulatorSmsSender
+import com.zeezaglobal.axleos.customerapp.FirebasePhoneTokenVerifier
+import com.zeezaglobal.axleos.customerapp.PhoneTokenVerifier
 import com.zeezaglobal.axleos.customerapp.LogSmsSender
 import com.zeezaglobal.axleos.customerapp.Msg91SmsSender
 import com.zeezaglobal.axleos.customerapp.PhoneCodeRepository
 import com.zeezaglobal.axleos.customerapp.SmsSender
+import com.zeezaglobal.axleos.customerapp.WhatsAppFirstSender
+import com.zeezaglobal.axleos.customerapp.WhatsAppSender
 import com.zeezaglobal.axleos.customerapp.customerAppRoutes
 import com.zeezaglobal.axleos.customers.CustomerPhoneFixer
 import com.zeezaglobal.axleos.customers.CustomerRepository
@@ -63,16 +68,26 @@ val AppJson = Json {
     explicitNulls = false
 }
 
+/** WhatsApp (Meta Cloud API) for the messages it has templates for; SMS or the development stand-ins otherwise. */
+fun customerMessages(config: AppConfig): SmsSender {
+    val msg91 = config.msg91?.let(::Msg91SmsSender)
+    val sms = msg91 ?: if (config.smsToEmulator) EmulatorSmsSender() else LogSmsSender()
+    val whatsApp = config.whatsApp?.let(::WhatsAppSender) ?: return sms
+    return WhatsAppFirstSender(whatsApp, sms, smsDelivers = msg91 != null)
+}
+
 /**
- * @param sms how codes and links reach customers: MSG91 when MSG91_AUTH_KEY is set; otherwise only
- *   logged (and with SMS_TO_EMULATOR=true also delivered to running Android emulators).
+ * @param sms how codes and job updates reach customers: on WhatsApp (Meta Cloud API) when
+ *   WHATSAPP_* is set up; texts through MSG91 SMS when its templates are set; otherwise only logged (and with SMS_TO_EMULATOR=true also delivered to running Android emulators).
  * @param push how notifications reach the customer app; Firebase when FIREBASE_CREDENTIALS is set, else only logged.
+ * @param phoneTokens checks the customer app's Firebase Phone Auth sign-ins; needs FIREBASE_CREDENTIALS too.
  */
 fun Application.module(
     config: AppConfig = AppConfig.fromEnv(),
-    sms: SmsSender = config.msg91?.let(::Msg91SmsSender)
-        ?: if (config.smsToEmulator) EmulatorSmsSender() else LogSmsSender(),
+    sms: SmsSender = customerMessages(config),
     push: PushSender = config.firebaseCredentialsPath?.let(::FcmPushSender) ?: LogPushSender(),
+    phoneTokens: PhoneTokenVerifier = config.firebaseCredentialsPath?.let { FirebasePhoneTokenVerifier(firebaseApp(it)) }
+        ?: PhoneTokenVerifier.NotConfigured,
 ) {
     val db = AppDatabase(config.database)
     val users = UserRepository()
@@ -100,7 +115,7 @@ fun Application.module(
     val vehicleService = VehicleService(db, vehicleRepository, customerService, customerRepository, branches, notificationService)
     val customerAppService = CustomerAppService(
         db, tokens, PhoneCodeRepository(), CustomerRefreshTokenRepository(),
-        customerRepository, vehicleRepository, branches, sms, config.defaultCountryCode,
+        customerRepository, vehicleRepository, branches, sms, config.defaultCountryCode, phoneTokens,
     )
 
     val jobService = JobService(

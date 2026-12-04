@@ -2,6 +2,7 @@ package com.zeezaglobal.axleos.customerapp
 
 import com.zeezaglobal.axleos.api.CustomerProfile
 import com.zeezaglobal.axleos.api.CustomerTokenResponse
+import com.zeezaglobal.axleos.api.FirebaseSignInRequest
 import com.zeezaglobal.axleos.api.MyVehicleDto
 import com.zeezaglobal.axleos.api.RequestCodeRequest
 import com.zeezaglobal.axleos.api.VerifyCodeRequest
@@ -21,8 +22,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /**
- * Customer app sign-in: the customer proves they own a phone number with a one-time SMS code,
- * then sees the vehicles every workshop has recorded under that number. Nothing else.
+ * Customer app sign-in: the customer proves they own a phone number, either with Firebase Phone
+ * Auth (the Android app: Google sends the code) or with a one-time code the server texts. Then sees the vehicles every workshop has recorded under that number. Nothing else.
  */
 class CustomerAppService(
     private val db: AppDatabase,
@@ -34,6 +35,7 @@ class CustomerAppService(
     private val branches: BranchRepository,
     private val sms: SmsSender,
     private val countryCode: String,
+    private val phoneTokens: PhoneTokenVerifier = PhoneTokenVerifier.NotConfigured,
 ) {
     private val random = SecureRandom()
     private val log = LoggerFactory.getLogger(CustomerAppService::class.java)
@@ -65,6 +67,13 @@ class CustomerAppService(
             db.query { codes.delete(phone) }
             throw ServiceUnavailable("We couldn't send the code. Please try again in a minute.")
         }
+    }
+
+    /** The app signed in with Firebase Phone Auth; its ID token carries the verified number. */
+    suspend fun signInWithFirebase(request: FirebaseSignInRequest): CustomerTokenResponse {
+        if (request.idToken.isBlank()) throw Unauthorized("Sign in with your mobile number")
+        val phone = phone(phoneTokens.verifiedPhone(request.idToken))
+        return db.query { issueTokens(phone) }
     }
 
     suspend fun verify(request: VerifyCodeRequest): CustomerTokenResponse {

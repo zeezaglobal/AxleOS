@@ -9,9 +9,12 @@ import com.zeezaglobal.axleos.api.MyVehicleDto
 import com.zeezaglobal.axleos.api.RegisterDeviceRequest
 import com.zeezaglobal.axleos.data.CustomerApi
 import com.zeezaglobal.axleos.data.CustomerSession
+import com.zeezaglobal.axleos.data.PhoneCodeResult
+import com.zeezaglobal.axleos.data.PhoneVerifier
 import com.zeezaglobal.axleos.data.PushClient
 import com.zeezaglobal.axleos.data.SessionExpiredException
 import com.zeezaglobal.axleos.data.TokenStore
+import com.zeezaglobal.axleos.data.internationalPhone
 import com.zeezaglobal.axleos.data.userMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -58,13 +61,18 @@ data class CustomerUiState(
     val error: String? = null,
 )
 
-/** The customer app: sign in with phone + SMS code, then see your vehicles and their updates. */
+/**
+ * The customer app: sign in with phone + SMS code, then see your vehicles and their updates.
+ * With a [phoneVerifier] (Firebase Phone Auth on Android) Google sends and checks the code;
+ * without one the AxleOS server texts it.
+ */
 class CustomerViewModel(
     api: CustomerApi,
     tokenStore: TokenStore,
     /** Where the server is; videos are served from here. */
     val serverUrl: String,
     private val push: PushClient,
+    private val phoneVerifier: PhoneVerifier? = null,
 ) : ViewModel() {
 
     private val session = CustomerSession(api, tokenStore)
@@ -84,6 +92,14 @@ class CustomerViewModel(
             }
             if (profile != null) goHome(profile) else _state.update { it.copy(screen = CustomerScreen.EnterPhone) }
         }
+        // Android read the code from the SMS itself: sign in without typing it.
+        phoneVerifier?.let { verifier ->
+            viewModelScope.launch {
+                verifier.autoVerified.collect { idToken ->
+                    if (_state.value.screen is CustomerScreen.EnterCode) submit { signInWithFirebase(idToken) }
+                }
+            }
+        }
         // A status update arriving while the app is open: show it straight away.
         viewModelScope.launch {
             push.received.collect { if (_state.value.screen is CustomerScreen.Home) refresh() }
@@ -96,9 +112,11 @@ class CustomerViewModel(
             return
         }
         submit {
-            session.requestCode(phone)
-            _state.update { it.copy(busy = false, screen = CustomerScreen.EnterCode(phone.trim(), RESEND_SECONDS)) }
-            startCountdown()
+            val shown = if (phoneVerifier != null) internationalPhone(phone) else phone.trim()
+            if (requestCode(shown, resend = false)) {
+                _state.update { it.copy(busy = false, screen = CustomerScreen.EnterCode(shown, RESEND_SECONDS)) }
+                startCountdown()
+            }
         }
     }
 
@@ -106,9 +124,10 @@ class CustomerViewModel(
         val screen = _state.value.screen as? CustomerScreen.EnterCode ?: return
         if (screen.resendInSeconds > 0) return
         submit {
-            session.requestCode(screen.phone)
-            _state.update { it.copy(busy = false, screen = screen.copy(resendInSeconds = RESEND_SECONDS)) }
-            startCountdown()
+            if (requestCode(screen.phone, resend = true)) {
+                _state.update { it.copy(busy = false, screen = screen.copy(resendInSeconds = RESEND_SECONDS)) }
+                startCountdown()
+            }
         }
     }
 
@@ -119,10 +138,35 @@ class CustomerViewModel(
             return
         }
         submit {
-            val profile = session.verify(screen.phone, code)
-            countdown?.cancel()
-            goHome(profile)
+            if (phoneVerifier != null) {
+                signInWithFirebase(phoneVerifier.verify(code))
+            } else {
+                val profile = session.verify(screen.phone, code)
+                countdown?.cancel()
+                goHome(profile)
+            }
         }
+    }
+
+    /** Asks for a code. Returns false when the phone was verified straight away (and is now signed in). */
+    private suspend fun requestCode(phone: String, resend: Boolean): Boolean {
+        val verifier = phoneVerifier ?: run {
+            session.requestCode(phone)
+            return true
+        }
+        return when (val result = verifier.sendCode(phone, resend)) {
+            PhoneCodeResult.CodeSent -> true
+            is PhoneCodeResult.Verified -> {
+                signInWithFirebase(result.idToken)
+                false
+            }
+        }
+    }
+
+    private suspend fun signInWithFirebase(idToken: String) {
+        val profile = session.signInWithFirebase(idToken)
+        countdown?.cancel()
+        goHome(profile)
     }
 
     fun changeNumber() {

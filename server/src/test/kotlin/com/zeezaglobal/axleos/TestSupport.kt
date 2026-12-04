@@ -12,6 +12,7 @@ import com.zeezaglobal.axleos.config.BootstrapAdmin
 import com.zeezaglobal.axleos.config.DatabaseConfig
 import com.zeezaglobal.axleos.config.JwtConfig
 import com.zeezaglobal.axleos.customerapp.LogSmsSender
+import com.zeezaglobal.axleos.customerapp.PhoneTokenVerifier
 import com.zeezaglobal.axleos.customerapp.SmsSender
 import com.zeezaglobal.axleos.notifications.LogPushSender
 import com.zeezaglobal.axleos.notifications.PushSender
@@ -57,9 +58,10 @@ fun authTest(
     config: AppConfig = testConfig(),
     sms: SmsSender = LogSmsSender(),
     push: PushSender = LogPushSender(),
+    phoneTokens: PhoneTokenVerifier = PhoneTokenVerifier.NotConfigured,
     block: suspend ApplicationTestBuilder.(HttpClient) -> Unit,
 ) = testApplication {
-    application { module(config, sms, push) }
+    application { module(config, sms, push, phoneTokens) }
     val client = createClient { install(ContentNegotiation) { json(AppJson) } }
     block(client)
 }

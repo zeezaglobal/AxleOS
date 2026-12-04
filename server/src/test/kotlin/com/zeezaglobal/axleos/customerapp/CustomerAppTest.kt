@@ -5,6 +5,7 @@ import com.zeezaglobal.axleos.api.CreateCustomerRequest
 import com.zeezaglobal.axleos.api.CreateVehicleRequest
 import com.zeezaglobal.axleos.api.CustomerDto
 import com.zeezaglobal.axleos.api.CustomerTokenResponse
+import com.zeezaglobal.axleos.api.FirebaseSignInRequest
 import com.zeezaglobal.axleos.api.MyVehicleDto
 import com.zeezaglobal.axleos.api.RefreshRequest
 import com.zeezaglobal.axleos.api.RegisterRequest
@@ -12,6 +13,7 @@ import com.zeezaglobal.axleos.api.RequestCodeRequest
 import com.zeezaglobal.axleos.api.TokenResponse
 import com.zeezaglobal.axleos.api.VerifyCodeRequest
 import com.zeezaglobal.axleos.authTest
+import com.zeezaglobal.axleos.plugins.Unauthorized
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
@@ -159,5 +161,39 @@ class CustomerAppTest {
             assertEquals(HttpStatusCode.NoContent, client.postJson("/customer-auth/request-code", RequestCodeRequest("9847012345")).status)
             assertEquals(1, sms.codes.size)
         }
+    }
+
+    /** Stands in for Firebase: "valid:<phone>" is a token for that verified number, anything else is refused. */
+    private val fakeFirebase = PhoneTokenVerifier { token ->
+        token.removePrefix("valid:").takeIf { token.startsWith("valid:") } ?: throw Unauthorized("Your sign-in didn't go through")
+    }
+
+    @Test
+    fun customerSignsInWithAFirebasePhoneToken() = authTest(phoneTokens = fakeFirebase) { client ->
+        client.workshopWithCustomer()
+        val response = client.postJson("/customer-auth/firebase", FirebaseSignInRequest("valid:+919847012345"))
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        val session = response.body<CustomerTokenResponse>()
+        assertEquals("+919847012345", session.profile.phone)
+        assertEquals("Anu", session.profile.name)
+
+        val vehicles = client.get("/customer/vehicles") { bearerAuth(session.accessToken) }.body<List<MyVehicleDto>>()
+        assertEquals(listOf("KL07AB1234"), vehicles.map { it.registrationNumber })
+
+        // The session works like an SMS-code one: it can be refreshed.
+        val refreshed = client.postJson("/customer-auth/refresh", RefreshRequest(session.refreshToken))
+        assertEquals(HttpStatusCode.OK, refreshed.status)
+    }
+
+    @Test
+    fun aBadFirebaseTokenIsRefused() = authTest(phoneTokens = fakeFirebase) { client ->
+        assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/firebase", FirebaseSignInRequest("forged")).status)
+        assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/firebase", FirebaseSignInRequest("")).status)
+    }
+
+    @Test
+    fun firebaseSignInNeedsFirebaseOnTheServer() = authTest { client ->
+        val response = client.postJson("/customer-auth/firebase", FirebaseSignInRequest("valid:+919847012345"))
+        assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
     }
 }

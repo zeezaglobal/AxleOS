@@ -117,7 +117,7 @@ private fun PhoneScreen(busy: Boolean, error: String?, onSend: (String) -> Unit)
             value = phone,
             onValueChange = { value -> phone = value.filter { it.isDigit() || it in "+ -" }.take(18) },
             label = { Text("Mobile number") },
-            supportingText = { Text("Use the number your workshop has. We'll text you a code.") },
+            supportingText = { Text("Use the number your workshop has. We'll send you a code.") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             colors = teslaTextFieldColors(),
@@ -140,7 +140,7 @@ private fun CodeScreen(
     onChangeNumber: () -> Unit,
 ) {
     var code by rememberSaveable(screen.phone) { mutableStateOf("") }
-    FormPage(title = "Enter the code", subtitle = "We texted a ${CustomerViewModel.CODE_LENGTH}-digit code to ${screen.phone}.") {
+    FormPage(title = "Enter the code", subtitle = "We sent a ${CustomerViewModel.CODE_LENGTH}-digit code to ${screen.phone} by SMS or WhatsApp.") {
         OutlinedTextField(
             value = code,
             onValueChange = { value ->

@@ -58,6 +58,7 @@ postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" 
 bcrypt = { module = "at.favre.lib:bcrypt", version.ref = "bcrypt" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebase-bom" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
+firebase-auth = { module = "com.google.firebase:firebase-auth" }
 firebase-admin = { module = "com.google.firebase:firebase-admin", version.ref = "firebase-admin" }
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 wrappers-browser = { module = "org.jetbrains.kotlin-wrappers:kotlin-browser", version.ref = "kotlin-wrappers" }

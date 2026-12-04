@@ -27,6 +27,7 @@ h2 { font-size: 1.1rem; margin: 24px 0 8px; }
 h3 { margin: 0 0 4px; }
 .muted { color: var(--muted); }
 .small { font-size: 0.85rem; }
+.warn-text { color: var(--error); }
 .mono { font-family: var(--mono); }
 .plate { font-weight: 700; letter-spacing: 0.04em; }
 .right { text-align: right; }

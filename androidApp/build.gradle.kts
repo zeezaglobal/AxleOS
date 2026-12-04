@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.androidApplication)
@@ -11,6 +12,12 @@ if (file("google-services.json").exists()) {
     apply(plugin = libs.plugins.googleServices.get().pluginId)
 }
 
+// Google sign-in: the OAuth *web* client id (the server checks tokens against it too).
+// Set googleWebClientId in local.properties or as a Gradle property; without it the Google button is hidden.
+val googleWebClientId: String = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}.getProperty("googleWebClientId") ?: (findProperty("googleWebClientId") as String?) ?: ""
+
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_11
@@ -22,6 +29,9 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(project.dependencies.platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
 
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
@@ -41,6 +51,7 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
     }
     packaging {
         resources {
@@ -62,5 +73,6 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }

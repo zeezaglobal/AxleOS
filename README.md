@@ -4,7 +4,7 @@ This is a Kotlin Multiplatform project targeting Android, iOS, Web and a Ktor se
 
 | App | Who uses it | Sign-in |
 |---|---|---|
-| Customer app, Android and iOS ([sharedUI](./sharedUI/src/commonMain/kotlin)) | Customers: their vehicles, the mechanic's videos, quotes to accept | Mobile number + SMS code |
+| Customer app, Android and iOS ([sharedUI](./sharedUI/src/commonMain/kotlin)) | Customers: their vehicles, the mechanic's videos, quotes to accept | Email and password, or Google |
 | Mechanic app, Android ([mechanicApp](./mechanicApp/src/main/kotlin)) | Mechanics: their jobs, videos for the customer, quotes | Email + password |
 | Web ([webApp](./webApp/src)) | Workshop staff: a different dashboard per role. Also the customer link page `/v/{link}` | Email + password |
 
@@ -61,8 +61,12 @@ Use the run configurations provided by the run widget in your IDE's toolbar. You
   `SERVER_URL` in [MainViewController.kt](./sharedUI/src/iosMain/kotlin/com/zeezaglobal/axleos/MainViewController.kt)
   to your Mac's Wi-Fi address.
 - Android app on a phone: run `adb reverse tcp:8080 tcp:8080` so the phone reaches the server at `localhost`.
-- Customer sign-in codes: until an SMS provider is plugged in (`SmsSender` in the server), codes are
-  written to the server log instead of being texted.
+- Customer accounts: customers sign up with email and password (confirmed with an emailed code) or with
+  Google. They see every vehicle a workshop recorded under that email. Without `SMTP_HOST`, emails and
+  their codes are written to the server log instead of being sent.
+- Google sign-in on Android: create an OAuth *Web* client in Google Cloud (plus an Android client for the
+  app's package and signing key), put the web client id in `local.properties` as
+  `googleWebClientId=...` and in the server's `GOOGLE_CLIENT_IDS`. Without it the Google button is hidden.
 
 ### Authentication and roles
 
@@ -92,12 +96,13 @@ Set these environment variables for anything beyond local development:
 | `SUPERADMIN_EMAIL` | `admin@axleos.local` |
 | `SUPERADMIN_PASSWORD` | generated and printed in the log once |
 | `FIREBASE_CREDENTIALS` | path to a Firebase service-account JSON; without it pushes are only logged |
-| `SMS_TO_EMULATOR` | off; `true` also delivers every SMS (codes, job links) to running Android emulators via adb (`ADB_PATH` if adb isn't in the Android SDK) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM` | unset: customer emails (codes, job links) are only logged. Port defaults to 587 with STARTTLS |
+| `GOOGLE_CLIENT_IDS` | unset: Google sign-in is off. Comma-separated OAuth client ids (on Android, the web client id) |
 
 Endpoints: `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/change-password`,
 `GET /auth/me`, `/users` (GET, POST, `GET/PATCH /users/{id}`, `POST /users/{id}/reset-password`),
 `/branches` (GET, POST, `GET/PATCH /branches/{id}`), `/customers` (GET `?branchId=`, POST,
-`GET /customers/{id}`) and `/vehicles` (GET `?branchId=` or `?customerId=`, POST, `GET /vehicles/{id}`).
+`GET/PATCH /customers/{id}`) and `/vehicles` (GET `?branchId=` or `?customerId=`, POST, `GET /vehicles/{id}`).
 All except register, login, refresh and logout need `Authorization: Bearer <accessToken>`.
 
 ### Push notifications
@@ -132,11 +137,11 @@ mute offers but keep status updates.
 
 1. Front desk, a manager or the owner clicks **Assign** on a vehicle (web) and picks a mechanic.
    The mechanic gets a push in the mechanic app.
-2. The mechanic records a short introduction video and sends it. The customer gets an SMS and a push
+2. The mechanic records a short introduction video and sends it. The customer gets an email and a push
    with a link to `PUBLIC_WEB_URL/v/{link}`, and sees the job in the customer app.
 3. The mechanic inspects the car, records what they found, and sends a quote (line items in ₹).
 4. The customer accepts or asks for changes, in the app or on the link page. The link page asks for
-   an SMS code first, so a forwarded link can't approve work. On changes, the mechanic sends a new quote.
+   an emailed code first, so a forwarded link can't approve work. On changes, the mechanic sends a new quote.
 5. The mechanic records the finished work and sends it. The job closes and the vehicle shows
    "Ready for pickup".
 

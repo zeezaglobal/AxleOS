@@ -3,8 +3,8 @@ import { CustomerJobView, errorMessage, formatRupees, JOB_STAGE_LABELS, JobStage
 import { ErrorText, SubmitButton } from '../components/ui.tsx';
 
 /**
- * The page a customer opens from the SMS or push: /v/{token}. No sign-in to watch; answering the
- * quote needs a code texted to the number the workshop has, so a forwarded link can't approve work.
+ * The page a customer opens from the email or push: /v/{token}. No sign-in to watch; answering the
+ * quote needs a code emailed to the address the workshop has, so a forwarded link can't approve work.
  */
 export function JobLinkPage({ token }: { token: string }) {
   const [job, setJob] = useState<CustomerJobView | null>(null);
@@ -38,7 +38,7 @@ export function JobLinkPage({ token }: { token: string }) {
       {intro && <VideoCard title={`Meet ${job.mechanicName}`} text="Your mechanic for this visit." video={intro} />}
       {!intro && <div className="card muted">{job.mechanicName} will send a short video introducing themself soon.</div>}
 
-      <p className="muted small">You can also follow this in the AxleOS app: sign in with the number {job.maskedPhone}.</p>
+      {job.maskedEmail && <p className="muted small">You can also follow this in the AxleOS app: sign in with {job.maskedEmail}.</p>}
     </div>
   );
 }
@@ -79,7 +79,7 @@ function QuoteCard({ job, token, onAnswered }: { job: CustomerJobView; token: st
   const [error, setError] = useState<string | null>(null);
   const waiting = job.stage === 'QUOTE_SENT' && quote.status === 'PENDING';
 
-  /** Texts the code, then asks for it. */
+  /** Emails the code, then asks for it. */
   async function start(next: Answer) {
     setBusy(true);
     setError(null);
@@ -151,7 +151,7 @@ function QuoteCard({ job, token, onAnswered }: { job: CustomerJobView; token: st
 
       {answer && (
         <form className="form" onSubmit={confirm}>
-          <p>We texted a 6-digit code to {job.maskedPhone}. Enter it to {answer.accept ? `accept ${formatRupees(quote.total)}` : 'send your request'}.</p>
+          <p>We emailed a 6-digit code to {job.maskedEmail}. Enter it to {answer.accept ? `accept ${formatRupees(quote.total)}` : 'send your request'}.</p>
           <input className="code-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} autoFocus
             onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} aria-label="Code" />
           <div className="form-actions">

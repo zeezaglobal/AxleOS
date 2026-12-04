@@ -22,6 +22,11 @@ class Conflict(message: String) : ApiException(HttpStatusCode.Conflict, "conflic
 class PayloadTooLarge(message: String) : ApiException(HttpStatusCode.PayloadTooLarge, "payload_too_large", message)
 class TooManyRequests(message: String) : ApiException(HttpStatusCode.TooManyRequests, "too_many_requests", message)
 
+/** The password was right but the address isn't confirmed yet; the app then asks for the emailed code. */
+class EmailNotVerified : ApiException(HttpStatusCode.Forbidden, EMAIL_NOT_VERIFIED, "Confirm your email first: we've sent you a code")
+
+const val EMAIL_NOT_VERIFIED = "email_not_verified"
+
 fun Application.configureErrorHandling() {
     install(StatusPages) {
         exception<ApiException> { call, e ->

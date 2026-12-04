@@ -82,24 +82,24 @@ class VehicleService(
         val note = request.note.trim()
         if (note.length > 300) throw BadRequest("Note must be at most 300 characters")
 
-        val (vehicle, phone, workshop) = db.query {
+        val (vehicle, email, workshop) = db.query {
             val current = vehicles.findById(id)
             if (current == null || !actor.canAccessBranch(current.branchId)) throw NotFound("Vehicle not found")
             vehicles.updateStatus(id, request.status, note)
             Triple(
                 vehicles.findById(id)!!,
-                customers.findById(current.customerId)?.phone,
+                customers.findById(current.customerId)?.email?.takeIf { it.isNotBlank() },
                 branches.findById(current.branchId)?.name,
             )
         }
-        if (phone != null) {
+        if (email != null) {
             val body = buildString {
                 append(request.status.customerMessage)
                 if (note.isNotEmpty()) append("\nNote: ").append(note)
                 workshop?.let { append("\n— ").append(it) }
             }
             notifications.notify(
-                listOf(phone),
+                listOf(email),
                 NotificationKind.VEHICLE_STATUS,
                 title = "${vehicle.registrationNumber} · ${request.status.displayName}",
                 body = body.take(1000),

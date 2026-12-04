@@ -400,7 +400,7 @@ function AddCustomer({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => v
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const problem = !name.trim() ? "Enter the customer's name" : !phone.trim() ? 'Enter a mobile number' : null;
+    const problem = !name.trim() ? "Enter the customer's name" : !phone.trim() ? 'Enter a mobile number' : emailProblem(email);
     if (problem) return save.setError(problem);
     void save.run(async () => {
       onSaved(await api.addCustomer({ branchId, name: name.trim(), phone: phone.trim(), email: email.trim() }), thenVehicle);
@@ -408,12 +408,12 @@ function AddCustomer({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => v
   }
 
   return (
-    <Modal title="Add a customer" subtitle="The customer signs in to the AxleOS app with this mobile number to see their vehicles." onClose={onClose} busy={save.busy}>
+    <Modal title="Add a customer" subtitle="The customer signs in to the AxleOS app with this email to see their vehicles." onClose={onClose} busy={save.busy}>
       <form onSubmit={submit} className="form">
         <BranchField branches={ws.branches} value={branchId} onChange={setBranchId} />
         <Field label="Name" value={name} onChange={setName} autoFocus />
         <Field label="Mobile number" type="tel" inputMode="tel" value={phone} onChange={setPhone} hint="10-digit numbers get +91 added" />
-        <Field label="Email (optional)" type="email" value={email} onChange={setEmail} />
+        <Field label="Email" type="email" value={email} onChange={setEmail} hint="They sign in to the app with it, and get quote codes there" />
         {canAddVehicle && (
           <label className="check">
             <input type="checkbox" checked={thenVehicle} onChange={(e) => setThenVehicle(e.target.checked)} />
@@ -422,6 +422,45 @@ function AddCustomer({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => v
         )}
         <ErrorText error={save.error} />
         <Actions busy={save.busy} onClose={onClose} label="Save customer" />
+      </form>
+    </Modal>
+  );
+}
+
+/** Required for new customers: it's how they sign in to the app and get quote codes. */
+function emailProblem(email: string): string | null {
+  const value = email.trim();
+  if (!value) return "Enter the customer's email";
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : 'Enter a valid email';
+}
+
+/** Fix a customer's name, number or email, e.g. add the email so they can use the app. */
+export function EditCustomer({ ws, customer, onClose }: { ws: Workspace; customer: Customer; onClose: () => void }) {
+  const [name, setName] = useState(customer.name);
+  const [phone, setPhone] = useState(customer.phone);
+  const [email, setEmail] = useState(customer.email);
+  const save = useSave(ws.handle);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const problem = !name.trim() ? "Enter the customer's name" : !phone.trim() ? 'Enter a mobile number' : emailProblem(email);
+    if (problem) return save.setError(problem);
+    void save.run(async () => {
+      const saved = await api.updateCustomer(customer.id, { name: name.trim(), phone: phone.trim(), email: email.trim() });
+      ws.notify(`Saved ${saved.name}`);
+      onClose();
+      void ws.reload();
+    });
+  }
+
+  return (
+    <Modal title={`Edit ${customer.name}`} subtitle="They see every vehicle recorded under this email when they sign in to the AxleOS app." onClose={onClose} busy={save.busy}>
+      <form onSubmit={submit} className="form">
+        <Field label="Name" value={name} onChange={setName} />
+        <Field label="Mobile number" type="tel" inputMode="tel" value={phone} onChange={setPhone} hint="10-digit numbers get +91 added" />
+        <Field label="Email" type="email" value={email} onChange={setEmail} autoFocus={!customer.email} />
+        <ErrorText error={save.error} />
+        <Actions busy={save.busy} onClose={onClose} label="Save" />
       </form>
     </Modal>
   );
@@ -486,6 +525,7 @@ function AddVehicle(props: {
 function WalkIn({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => void; onSaved: (plate: string, owner: string) => void }) {
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [branchId, setBranchId] = useState(defaultBranch(ws));
   const [values, setValues] = useState(EMPTY_VEHICLE);
   const save = useSave(ws.handle);
@@ -498,10 +538,13 @@ function WalkIn({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => void; 
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const problem = !digits ? 'Enter the mobile number' : !existing && !name.trim() ? "Enter the customer's name" : vehicleProblem(values);
+    const problem = !digits ? 'Enter the mobile number'
+      : !existing && !name.trim() ? "Enter the customer's name"
+      : !existing ? emailProblem(email) ?? vehicleProblem(values)
+      : vehicleProblem(values);
     if (problem) return save.setError(problem);
     void save.run(async () => {
-      const customer = existing ?? await api.addCustomer({ branchId, name: name.trim(), phone: phone.trim(), email: '' });
+      const customer = existing ?? await api.addCustomer({ branchId, name: name.trim(), phone: phone.trim(), email: email.trim() });
       try {
         const vehicle = await api.addVehicle(vehicleRequest(customer.id, values));
         onSaved(vehicle.registrationNumber, vehicle.customerName);
@@ -521,7 +564,10 @@ function WalkIn({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => void; 
         {existing ? (
           <div className="found">Returning customer: <strong>{existing.name}</strong> · {existing.vehicleCount} vehicle(s) on record</div>
         ) : (
-          <Field label="Customer name" value={name} onChange={setName} hint={digits.length >= 10 ? 'New customer' : undefined} />
+          <>
+            <Field label="Customer name" value={name} onChange={setName} hint={digits.length >= 10 ? 'New customer' : undefined} />
+            <Field label="Email" type="email" value={email} onChange={setEmail} hint="They sign in to the app with it" />
+          </>
         )}
         <VehicleFields values={values} set={setValues} />
         <ErrorText error={save.error} />

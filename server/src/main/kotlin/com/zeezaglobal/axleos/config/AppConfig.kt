@@ -1,5 +1,6 @@
 package com.zeezaglobal.axleos.config
 
+import com.zeezaglobal.axleos.customerapp.SmtpConfig
 import org.slf4j.LoggerFactory
 import java.security.SecureRandom
 import java.util.Base64
@@ -26,8 +27,10 @@ data class AppConfig(
     val publicWebUrl: String = "http://localhost:5173",
     /** Largest video a mechanic can upload. */
     val maxVideoBytes: Long = 300L * 1024 * 1024,
-    /** Development: also deliver every SMS to running Android emulators. */
-    val smsToEmulator: Boolean = false,
+    /** Mail server for customer emails (sign-up codes, quotes). Unset: emails are only logged. */
+    val smtp: SmtpConfig? = null,
+    /** OAuth client ids Google ID tokens may be issued for. Empty: Google sign-in is off. */
+    val googleClientIds: List<String> = emptyList(),
 ) {
     companion object {
         private val log = LoggerFactory.getLogger(AppConfig::class.java)
@@ -45,8 +48,10 @@ data class AppConfig(
          * - FIREBASE_CREDENTIALS: path to the Firebase service-account JSON, for push notifications.
          * - MEDIA_DIR: where videos are stored, default ./data/media.
          * - PUBLIC_WEB_URL: the web portal's address, used in links sent to customers.
-         * - SMS_TO_EMULATOR: "true" to also deliver every SMS to running Android emulators
-         *   (development only; ADB_PATH overrides where adb is).
+         * - SMTP_HOST, SMTP_PORT (587), SMTP_USER, SMTP_PASSWORD, EMAIL_FROM: the mail server for
+         *   customer emails. If SMTP_HOST is unset, emails (and their codes) are only logged.
+         * - GOOGLE_CLIENT_IDS: comma-separated OAuth client ids for Google sign-in in the customer app
+         *   (on Android, the web client id). Unset: Google sign-in is off.
          */
         fun fromEnv(env: (String) -> String? = System::getenv): AppConfig {
             val secret = env("JWT_SECRET")?.takeIf { it.isNotBlank() } ?: run {
@@ -74,7 +79,16 @@ data class AppConfig(
                 mediaDir = env("MEDIA_DIR")?.takeIf { it.isNotBlank() } ?: "./data/media",
                 publicWebUrl = env("PUBLIC_WEB_URL")?.takeIf { it.isNotBlank() }?.trimEnd('/') ?: "http://localhost:5173",
                 defaultCountryCode = env("DEFAULT_COUNTRY_CODE")?.trim()?.removePrefix("+")?.takeIf { it.isNotEmpty() } ?: "91",
-                smsToEmulator = env("SMS_TO_EMULATOR").equals("true", ignoreCase = true),
+                smtp = env("SMTP_HOST")?.takeIf { it.isNotBlank() }?.let { host ->
+                    SmtpConfig(
+                        host = host.trim(),
+                        port = env("SMTP_PORT")?.trim()?.toIntOrNull() ?: 587,
+                        username = env("SMTP_USER")?.takeIf { it.isNotBlank() },
+                        password = env("SMTP_PASSWORD")?.takeIf { it.isNotBlank() },
+                        from = env("EMAIL_FROM")?.takeIf { it.isNotBlank() } ?: env("SMTP_USER") ?: "no-reply@axleos.local",
+                    )
+                },
+                googleClientIds = env("GOOGLE_CLIENT_IDS").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },
             )
         }
 

@@ -31,7 +31,7 @@ import java.util.UUID
 
 /**
  * Customer notifications: every message is saved to the customer's in-app inbox, then pushed
- * to each phone where they're signed in to the app. Customers are identified by phone number.
+ * to each phone where they're signed in to the app. Customers are identified by their email.
  */
 class NotificationService(
     private val db: AppDatabase,
@@ -44,14 +44,14 @@ class NotificationService(
     // ---- Devices (customer app) ----
 
     /** Links this app install to the customer. A token moves to whoever signed in on it last. */
-    suspend fun registerDevice(phone: String, request: RegisterDeviceRequest) {
+    suspend fun registerDevice(email: String, request: RegisterDeviceRequest) {
         val token = request.token.trim()
         if (token.isEmpty() || token.length > 512) throw BadRequest("Invalid device token")
         db.query {
             DeviceTokens.deleteWhere { DeviceTokens.token eq token }
             DeviceTokens.insert {
                 it[DeviceTokens.token] = token
-                it[DeviceTokens.phone] = phone
+                it[DeviceTokens.email] = email
                 it[DeviceTokens.platform] = request.platform.name
                 it[DeviceTokens.updatedAt] = System.currentTimeMillis()
             }
@@ -59,8 +59,8 @@ class NotificationService(
     }
 
     /** On sign-out, so the phone stops getting this customer's notifications. */
-    suspend fun unregisterDevice(phone: String, token: String) = db.query {
-        DeviceTokens.deleteWhere { (DeviceTokens.token eq token.trim()) and (DeviceTokens.phone eq phone) }
+    suspend fun unregisterDevice(email: String, token: String) = db.query {
+        DeviceTokens.deleteWhere { (DeviceTokens.token eq token.trim()) and (DeviceTokens.email eq email) }
     }
 
     /** Links a staff app install (the mechanic app) to the signed-in user. */
@@ -96,9 +96,9 @@ class NotificationService(
 
     // ---- Inbox (customer app) ----
 
-    suspend fun inbox(phone: String): List<CustomerNotificationDto> = db.query {
+    suspend fun inbox(email: String): List<CustomerNotificationDto> = db.query {
         CustomerNotifications.selectAll()
-            .where { CustomerNotifications.phone eq phone }
+            .where { CustomerNotifications.email eq email }
             .orderBy(CustomerNotifications.createdAt, SortOrder.DESC)
             .limit(INBOX_SIZE)
             .map {
@@ -114,8 +114,8 @@ class NotificationService(
             }
     }
 
-    suspend fun markAllRead(phone: String) = db.query {
-        CustomerNotifications.update({ (CustomerNotifications.phone eq phone) and CustomerNotifications.readAt.isNull() }) {
+    suspend fun markAllRead(email: String) = db.query {
+        CustomerNotifications.update({ (CustomerNotifications.email eq email) and CustomerNotifications.readAt.isNull() }) {
             it[CustomerNotifications.readAt] = System.currentTimeMillis()
         }
     }
@@ -131,7 +131,7 @@ class NotificationService(
         if (title.isEmpty() || title.length > 80) throw BadRequest("Title must be 1 to 80 characters")
         if (body.isEmpty() || body.length > 500) throw BadRequest("Message must be 1 to 500 characters")
 
-        val (phones, workshop) = db.query {
+        val (emails, workshop) = db.query {
             val list = when {
                 request.branchId != null -> customers.listInBranches(setOf(request.branchId!!))
                 actor.role.isGlobal -> customers.listAll()
@@ -140,16 +140,16 @@ class NotificationService(
             // Sign announcements with the workshop's name when they come from one branch.
             val branchIds = list.map { it.branchId }.toSet()
             val name = branchIds.singleOrNull()?.let { branches.findById(it)?.name }
-            list.map { it.phone }.distinct() to name
+            list.map { it.email }.filter { it.isNotBlank() }.distinct() to name
         }
         val devices = notify(
-            phones,
+            emails,
             NotificationKind.ANNOUNCEMENT,
             title = workshop?.let { "$it: $title" }?.take(120) ?: title,
             body = body,
             vehicleId = null,
         )
-        return AnnouncementResult(customers = phones.size, devices = devices)
+        return AnnouncementResult(customers = emails.size, devices = devices)
     }
 
     /**
@@ -158,26 +158,26 @@ class NotificationService(
      * Returns how many devices it was pushed to.
      */
     suspend fun notify(
-        phones: Collection<String>,
+        emails: Collection<String>,
         kind: NotificationKind,
         title: String,
         body: String,
         vehicleId: String?,
         extra: Map<String, String> = emptyMap(),
     ): Int {
-        if (phones.isEmpty()) return 0
+        if (emails.isEmpty()) return 0
         val now = System.currentTimeMillis()
         val tokens = db.query {
-            CustomerNotifications.batchInsert(phones) { phone ->
+            CustomerNotifications.batchInsert(emails) { email ->
                 this[CustomerNotifications.id] = UUID.randomUUID().toString()
-                this[CustomerNotifications.phone] = phone
+                this[CustomerNotifications.email] = email
                 this[CustomerNotifications.kind] = kind.name
                 this[CustomerNotifications.title] = title
                 this[CustomerNotifications.body] = body
                 this[CustomerNotifications.vehicleId] = vehicleId
                 this[CustomerNotifications.createdAt] = now
             }
-            DeviceTokens.selectAll().where { DeviceTokens.phone inList phones }.map { it[DeviceTokens.token] }
+            DeviceTokens.selectAll().where { DeviceTokens.email inList emails }.map { it[DeviceTokens.token] }
         }
         if (tokens.isEmpty()) return 0
 

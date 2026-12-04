@@ -1,7 +1,7 @@
 import { ReactNode, useMemo, useState } from 'react';
 import { canResetPassword, Customer, formatRupees, Job, JOB_STAGE_LABELS, Role, ROLE_NAMES, statusLabel, User, Vehicle, VehicleStatus } from '../api.ts';
 import { EmptyState } from '../components/ui.tsx';
-import { AssignMechanic, ResetPassword, UpdateStatus } from './forms.tsx';
+import { AssignMechanic, EditCustomer, ResetPassword, UpdateStatus } from './forms.tsx';
 import { since, startOfWeek, Workspace } from './useWorkspace.ts';
 
 const dash = <span className="muted">—</span>;
@@ -58,7 +58,7 @@ function Search(props: { value: string; onChange: (v: string) => void; placehold
 function matchCustomer(c: Customer, query: string): boolean {
   const text = query.trim().toLowerCase();
   const digits = digitsOf(query);
-  return !text || c.name.toLowerCase().includes(text) || (digits.length >= 3 && c.phone.includes(digits));
+  return !text || c.name.toLowerCase().includes(text) || c.email.includes(text) || (digits.length >= 3 && c.phone.includes(digits));
 }
 
 function matchVehicle(v: Vehicle, query: string): boolean {
@@ -181,13 +181,15 @@ export function CustomersTable(props: {
   searchable?: boolean;
 }) {
   const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<Customer | null>(null);
+  const canEdit = props.ws.can('CUSTOMER_CREATE');
   const matches = useMemo(() => props.ws.customers.filter((c) => matchCustomer(c, query)), [props.ws.customers, query]);
   const rows = props.limit ? matches.slice(0, props.limit) : matches;
   return (
     <>
-      {props.searchable && <div className="toolbar"><Search value={query} onChange={setQuery} placeholder="Search name or mobile" /></div>}
+      {props.searchable && <div className="toolbar"><Search value={query} onChange={setQuery} placeholder="Search name, mobile or email" /></div>}
       {props.ws.customers.length === 0 ? (
-        <EmptyState title="No customers yet">Customers sign in to the AxleOS app with the mobile number you record here.</EmptyState>
+        <EmptyState title="No customers yet">Customers sign in to the AxleOS app with the email you record here.</EmptyState>
       ) : rows.length === 0 ? <EmptyState title="No matches" /> : (
         <table>
           <thead>
@@ -196,12 +198,16 @@ export function CustomersTable(props: {
           <tbody>
             {rows.map((c) => (
               <tr key={c.id}>
-                <td>{c.name}{c.email && <div className="muted small">{c.email}</div>}</td>
+                <td>
+                  {c.name}
+                  {c.email ? <div className="muted small">{c.email}</div> : <div className="small warn-text">No email: can't use the app</div>}
+                </td>
                 <td className="mono">{c.phone}</td>
                 {props.showBranch && <td>{props.ws.branchName(c.branchId)}</td>}
                 <td>{c.vehicleCount}</td>
                 <td className="muted">{formatDate(c.createdAt)}</td>
                 <td className="right">
+                  {canEdit && <button onClick={() => setEditing(c)}>{c.email ? 'Edit' : 'Add email'}</button>}
                   {props.onAddVehicle && <button onClick={() => props.onAddVehicle!(c.id)}>+ Vehicle</button>}
                 </td>
               </tr>
@@ -209,6 +215,7 @@ export function CustomersTable(props: {
           </tbody>
         </table>
       )}
+      {editing && <EditCustomer ws={props.ws} customer={editing} onClose={() => setEditing(null)} />}
     </>
   );
 }

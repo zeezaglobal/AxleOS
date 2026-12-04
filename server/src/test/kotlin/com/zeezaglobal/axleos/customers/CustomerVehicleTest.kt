@@ -6,6 +6,7 @@ import com.zeezaglobal.axleos.api.CreateVehicleRequest
 import com.zeezaglobal.axleos.api.CustomerDto
 import com.zeezaglobal.axleos.api.RegisterRequest
 import com.zeezaglobal.axleos.api.TokenResponse
+import com.zeezaglobal.axleos.api.UpdateCustomerRequest
 import com.zeezaglobal.axleos.api.VehicleDto
 import com.zeezaglobal.axleos.auth.Role
 import com.zeezaglobal.axleos.authTest
@@ -15,6 +16,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -55,7 +57,7 @@ class CustomerVehicleTest {
         val owner = client.signUp("owner@a.test", "Shop A")
         val branchId = owner.user.branchIds.single()
 
-        val created = client.addCustomer(owner.accessToken, CreateCustomerRequest(branchId, "Anu", "+91 98470-12345"))
+        val created = client.addCustomer(owner.accessToken, CreateCustomerRequest(branchId, "Anu", "+91 98470-12345", "anu@mail.test"))
         assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
         val customer = created.body<CustomerDto>()
         assertEquals("+919847012345", customer.phone)
@@ -69,6 +71,17 @@ class CustomerVehicleTest {
         assertEquals("KL07AB1234", vehicle.registrationNumber)
         assertEquals(branchId, vehicle.branchId)
         assertEquals("Anu", vehicle.customerName)
+        assertEquals("anu@mail.test", vehicle.customerEmail)
+
+        // The desk can fix the email later.
+        val updated = client.patch("/customers/${customer.id}") {
+            bearerAuth(owner.accessToken)
+            contentType(ContentType.Application.Json)
+            setBody(UpdateCustomerRequest(email = " Anu.K@Mail.test "))
+        }
+        assertEquals(HttpStatusCode.OK, updated.status, updated.bodyAsText())
+        assertEquals("anu.k@mail.test", updated.body<CustomerDto>().email)
+        assertEquals("+919847012345", updated.body<CustomerDto>().phone)
 
         val customers = client.get("/customers?branchId=$branchId") { bearerAuth(owner.accessToken) }.body<List<CustomerDto>>()
         assertEquals(listOf(1), customers.map { it.vehicleCount })
@@ -81,10 +94,12 @@ class CustomerVehicleTest {
         val owner = client.signUp("owner@a.test", "Shop A")
         val token = owner.accessToken
         val branchId = owner.user.branchIds.single()
-        val customer = client.addCustomer(token, CreateCustomerRequest(branchId, "Anu", "9847012345")).body<CustomerDto>()
+        val customer = client.addCustomer(token, CreateCustomerRequest(branchId, "Anu", "9847012345", "anu@mail.test")).body<CustomerDto>()
 
-        assertEquals(HttpStatusCode.Conflict, client.addCustomer(token, CreateCustomerRequest(branchId, "Anu 2", "98470 12345")).status)
+        assertEquals(HttpStatusCode.Conflict, client.addCustomer(token, CreateCustomerRequest(branchId, "Anu 2", "98470 12345", "anu@mail.test")).status)
         assertEquals(HttpStatusCode.BadRequest, client.addCustomer(token, CreateCustomerRequest(branchId, "Bad", "12")).status)
+        // The email is how they sign in to the app, so it's required.
+        assertEquals(HttpStatusCode.BadRequest, client.addCustomer(token, CreateCustomerRequest(branchId, "No Mail", "9847000001")).status)
         assertEquals(HttpStatusCode.BadRequest, client.addCustomer(token, CreateCustomerRequest(branchId, "", "9847000000")).status)
 
         client.addVehicle(token, CreateVehicleRequest(customer.id, "KL07AB1234", "Honda", "City"))
@@ -98,7 +113,7 @@ class CustomerVehicleTest {
         val a = client.signUp("owner@a.test", "Shop A")
         val b = client.signUp("owner@b.test", "Shop B")
         val aBranch = a.user.branchIds.single()
-        val customer = client.addCustomer(a.accessToken, CreateCustomerRequest(aBranch, "Anu", "9847012345")).body<CustomerDto>()
+        val customer = client.addCustomer(a.accessToken, CreateCustomerRequest(aBranch, "Anu", "9847012345", "anu@mail.test")).body<CustomerDto>()
 
         assertEquals(HttpStatusCode.NotFound, client.get("/customers/${customer.id}") { bearerAuth(b.accessToken) }.status)
         assertEquals(HttpStatusCode.NotFound, client.get("/customers?branchId=$aBranch") { bearerAuth(b.accessToken) }.status)
@@ -117,7 +132,7 @@ class CustomerVehicleTest {
         val desk = client.login("desk@a.test").accessToken
         val mechanic = client.login("mech@a.test").accessToken
 
-        val customer = client.addCustomer(desk, CreateCustomerRequest(branchIds.single(), "Anu", "9847012345"))
+        val customer = client.addCustomer(desk, CreateCustomerRequest(branchIds.single(), "Anu", "9847012345", "anu@mail.test"))
         assertEquals(HttpStatusCode.Created, customer.status)
         val customerId = customer.body<CustomerDto>().id
 

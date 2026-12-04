@@ -12,10 +12,14 @@ import com.zeezaglobal.axleos.branches.branchRoutes
 import com.zeezaglobal.axleos.config.AppConfig
 import com.zeezaglobal.axleos.customerapp.CustomerAppService
 import com.zeezaglobal.axleos.customerapp.CustomerRefreshTokenRepository
-import com.zeezaglobal.axleos.customerapp.EmulatorSmsSender
-import com.zeezaglobal.axleos.customerapp.LogSmsSender
-import com.zeezaglobal.axleos.customerapp.PhoneCodeRepository
-import com.zeezaglobal.axleos.customerapp.SmsSender
+import com.zeezaglobal.axleos.customerapp.CustomerAccountRepository
+import com.zeezaglobal.axleos.customerapp.EmailCodeRepository
+import com.zeezaglobal.axleos.customerapp.EmailSender
+import com.zeezaglobal.axleos.customerapp.GoogleIdTokenChecker
+import com.zeezaglobal.axleos.customerapp.GoogleTokenVerifier
+import com.zeezaglobal.axleos.customerapp.LogEmailSender
+import com.zeezaglobal.axleos.customerapp.NoGoogleSignIn
+import com.zeezaglobal.axleos.customerapp.SmtpEmailSender
 import com.zeezaglobal.axleos.customerapp.customerAppRoutes
 import com.zeezaglobal.axleos.customers.CustomerPhoneFixer
 import com.zeezaglobal.axleos.customers.CustomerRepository
@@ -63,13 +67,14 @@ val AppJson = Json {
 }
 
 /**
- * @param sms how codes and links reach customers; the default only logs them (and with
- *   SMS_TO_EMULATOR=true also delivers them to running Android emulators).
+ * @param email how codes and links reach customers; SMTP when SMTP_HOST is set, else only logged.
+ * @param google checks Google sign-in tokens; off unless GOOGLE_CLIENT_IDS is set.
  * @param push how notifications reach the customer app; Firebase when FIREBASE_CREDENTIALS is set, else only logged.
  */
 fun Application.module(
     config: AppConfig = AppConfig.fromEnv(),
-    sms: SmsSender = if (config.smsToEmulator) EmulatorSmsSender() else LogSmsSender(),
+    email: EmailSender = config.smtp?.let(::SmtpEmailSender) ?: LogEmailSender(),
+    google: GoogleTokenVerifier = config.googleClientIds.takeIf { it.isNotEmpty() }?.let(::GoogleIdTokenChecker) ?: NoGoogleSignIn,
     push: PushSender = config.firebaseCredentialsPath?.let(::FcmPushSender) ?: LogPushSender(),
 ) {
     val db = AppDatabase(config.database)
@@ -97,13 +102,13 @@ fun Application.module(
     val notificationService = NotificationService(db, push, customerRepository, branches)
     val vehicleService = VehicleService(db, vehicleRepository, customerService, customerRepository, branches, notificationService)
     val customerAppService = CustomerAppService(
-        db, tokens, PhoneCodeRepository(), CustomerRefreshTokenRepository(),
-        customerRepository, vehicleRepository, branches, sms, config.defaultCountryCode,
+        db, tokens, hasher, CustomerAccountRepository(), EmailCodeRepository(), CustomerRefreshTokenRepository(),
+        customerRepository, vehicleRepository, branches, email, google,
     )
 
     val jobService = JobService(
         db, JobRepository(), vehicleRepository, customerRepository, users, branches,
-        VideoStore(config.mediaDir, config.maxVideoBytes), notificationService, customerAppService, sms, config.publicWebUrl,
+        VideoStore(config.mediaDir, config.maxVideoBytes), notificationService, customerAppService, email, config.publicWebUrl,
     )
 
     routing {

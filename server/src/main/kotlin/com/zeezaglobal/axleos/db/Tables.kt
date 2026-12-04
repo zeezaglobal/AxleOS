@@ -84,21 +84,43 @@ object Vehicles : Table("vehicles") {
     }
 }
 
-/** The latest one-time sign-in code per phone, stored only as an HMAC. */
-object PhoneCodes : Table("phone_codes") {
-    val phone = varchar("phone", 16)
+/**
+ * Customer app accounts. The email is the customer's identity: they see every vehicle a workshop
+ * recorded under it, so it must be verified (by an emailed code, or by Google) before use.
+ */
+object CustomerAccounts : Table("customer_accounts") {
+    val id = varchar("id", 36)
+    /** Lowercase. */
+    val email = varchar("email", 254).uniqueIndex()
+    val name = varchar("name", 120)
+    /** Null for accounts that only sign in with Google. */
+    val passwordHash = varchar("password_hash", 60).nullable()
+    /** Google's stable user id ("sub"), once they've signed in with Google. */
+    val googleSubject = varchar("google_subject", 64).nullable().uniqueIndex()
+    val emailVerified = bool("email_verified").default(false)
+    val createdAt = long("created_at")
+
+    override val primaryKey = PrimaryKey(id)
+}
+
+/**
+ * The latest one-time code per purpose and email (confirm the address, reset the password, answer
+ * a quote from the link page), stored only as an HMAC. [key] is "PURPOSE:email".
+ */
+object EmailCodes : Table("email_codes") {
+    val key = varchar("code_key", 280)
     val codeHash = varchar("code_hash", 64)
     val expiresAt = long("expires_at")
     val attempts = integer("attempts").default(0)
     val sentAt = long("sent_at")
 
-    override val primaryKey = PrimaryKey(phone)
+    override val primaryKey = PrimaryKey(key)
 }
 
-/** Customer app sessions. Like [RefreshTokens], but keyed by the customer's verified phone. */
-object CustomerRefreshTokens : Table("customer_refresh_tokens") {
+/** Customer app sessions. Like [RefreshTokens], but keyed by the customer's verified email. */
+object CustomerRefreshTokens : Table("customer_sessions") {
     val id = varchar("id", 36)
-    val phone = varchar("phone", 16).index()
+    val email = varchar("email", 254).index()
     val tokenHash = varchar("token_hash", 64).uniqueIndex()
     val expiresAt = long("expires_at")
     val revoked = bool("revoked").default(false)
@@ -107,9 +129,9 @@ object CustomerRefreshTokens : Table("customer_refresh_tokens") {
 }
 
 /** Firebase Cloud Messaging tokens of the customer app, one row per installed app. */
-object DeviceTokens : Table("device_tokens") {
+object DeviceTokens : Table("customer_devices") {
     val token = varchar("token", 512)
-    val phone = varchar("phone", 16).index()
+    val email = varchar("email", 254).index()
     val platform = varchar("platform", 10)
     val updatedAt = long("updated_at")
 
@@ -117,9 +139,9 @@ object DeviceTokens : Table("device_tokens") {
 }
 
 /** The customer's in-app inbox. Every push is also saved here, so nothing is lost if a push fails. */
-object CustomerNotifications : Table("customer_notifications") {
+object CustomerNotifications : Table("customer_inbox") {
     val id = varchar("id", 36)
-    val phone = varchar("phone", 16).index()
+    val email = varchar("email", 254).index()
     val kind = varchar("kind", 20)
     val title = varchar("title", 120)
     val body = varchar("body", 1000)

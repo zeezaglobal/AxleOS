@@ -101,8 +101,8 @@ data class CustomerJobView(
     val videos: List<JobVideoDto>,
     /** The current quote, if one was sent. */
     val quote: QuoteDto? = null,
-    /** The customer's number, masked, e.g. "•••• 2345" (link page only shows where the code goes). */
-    val maskedPhone: String = "",
+    /** The customer's email, masked, e.g. "an•••@gmail.com" (the link page shows where the code goes). Empty if none. */
+    val maskedEmail: String = "",
     val createdAt: Long,
     val updatedAt: Long,
 )

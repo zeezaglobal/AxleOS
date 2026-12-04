@@ -110,6 +110,7 @@ export interface Vehicle {
   customerId: string;
   customerName: string;
   customerPhone: string;
+  customerEmail: string;
   registrationNumber: string;
   make: string;
   model: string;
@@ -183,7 +184,8 @@ export interface CustomerJobView {
   stage: JobStage;
   videos: JobVideo[];
   quote?: Quote | null;
-  maskedPhone: string;
+  /** Where the code goes, e.g. "an•••@gmail.com". Empty when the workshop has no email for them. */
+  maskedEmail: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -343,6 +345,8 @@ export const api = {
   customers: (branchId?: string | null) => authed<Customer[]>('GET', '/customers' + q(branchId)),
   addCustomer: (request: { branchId: string; name: string; phone: string; email: string }) =>
     authed<Customer>('POST', '/customers', request),
+  updateCustomer: (customerId: string, request: { name?: string; phone?: string; email?: string }) =>
+    authed<Customer>('PATCH', `/customers/${encodeURIComponent(customerId)}`, request),
   vehicles: (branchId?: string | null) => authed<Vehicle[]>('GET', '/vehicles' + q(branchId)),
   addVehicle: (request: { customerId: string; registrationNumber: string; make: string; model: string; year: number | null; color: string }) =>
     authed<Vehicle>('POST', '/vehicles', request),

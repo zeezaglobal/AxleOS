@@ -31,13 +31,14 @@ class MainActivity : ComponentActivity() {
         FcmPushClient.attach(this)
         val push = FcmPushClient(this)
         PushNotifications.createChannels(this)
+        val google = BuildConfig.GOOGLE_WEB_CLIENT_ID.takeIf { it.isNotBlank() }?.let { CredentialManagerGoogleSignIn(this, it) }
         setContent {
             var showSplash by remember { mutableStateOf(true) }
             AxleTheme {
                 if (showSplash) {
                     SplashScreen(logo = painterResource(R.drawable.axle_logo)) { showSplash = false }
                 } else {
-                    App(serverUrl = SERVER_URL, tokenStore = tokenStore, push = push)
+                    App(serverUrl = SERVER_URL, tokenStore = tokenStore, push = push, google = google)
                 }
             }
         }

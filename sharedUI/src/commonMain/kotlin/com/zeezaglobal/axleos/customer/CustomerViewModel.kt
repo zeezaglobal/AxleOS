@@ -7,6 +7,7 @@ import com.zeezaglobal.axleos.api.CustomerNotificationDto
 import com.zeezaglobal.axleos.api.CustomerProfile
 import com.zeezaglobal.axleos.api.MyVehicleDto
 import com.zeezaglobal.axleos.api.RegisterDeviceRequest
+import com.zeezaglobal.axleos.data.ApiException
 import com.zeezaglobal.axleos.data.CustomerApi
 import com.zeezaglobal.axleos.data.CustomerSession
 import com.zeezaglobal.axleos.data.PushClient
@@ -25,10 +26,15 @@ import kotlinx.coroutines.launch
 sealed interface CustomerScreen {
     /** Checking for a saved session on launch. */
     data object Starting : CustomerScreen
-    data object EnterPhone : CustomerScreen
+    data class SignIn(val email: String = "") : CustomerScreen
+    data class SignUp(val email: String = "") : CustomerScreen
 
-    /** [resendInSeconds] counts down until another code can be asked for. */
-    data class EnterCode(val phone: String, val resendInSeconds: Int) : CustomerScreen
+    /** The code we emailed to confirm a new account. [resendInSeconds] counts down until another can be asked for. */
+    data class VerifyEmail(val email: String, val resendInSeconds: Int) : CustomerScreen
+    data class ForgotPassword(val email: String) : CustomerScreen
+
+    /** Enter the emailed reset code and a new password. */
+    data class ResetPassword(val email: String, val resendInSeconds: Int) : CustomerScreen
 
     data class Home(
         val profile: CustomerProfile,
@@ -58,7 +64,7 @@ data class CustomerUiState(
     val error: String? = null,
 )
 
-/** The customer app: sign in with phone + SMS code, then see your vehicles and their updates. */
+/** The customer app: sign in with email (or Google), then see your vehicles and their updates. */
 class CustomerViewModel(
     api: CustomerApi,
     tokenStore: TokenStore,
@@ -71,6 +77,10 @@ class CustomerViewModel(
     private val _state = MutableStateFlow(CustomerUiState())
     val state: StateFlow<CustomerUiState> = _state.asStateFlow()
     private var countdown: Job? = null
+    private val _googleEnabled = MutableStateFlow(false)
+
+    /** The server accepts Google sign-in. The button also needs Google on the phone. */
+    val googleEnabled: StateFlow<Boolean> = _googleEnabled.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -82,52 +92,131 @@ class CustomerViewModel(
                 _state.update { it.copy(error = userMessage(e, serverUrl)) }
                 null
             }
-            if (profile != null) goHome(profile) else _state.update { it.copy(screen = CustomerScreen.EnterPhone) }
+            if (profile != null) goHome(profile) else _state.update { it.copy(screen = CustomerScreen.SignIn()) }
         }
+        viewModelScope.launch { _googleEnabled.value = session.googleEnabled() }
         // A status update arriving while the app is open: show it straight away.
         viewModelScope.launch {
             push.received.collect { if (_state.value.screen is CustomerScreen.Home) refresh() }
         }
     }
 
-    fun sendCode(phone: String) {
-        if (phone.count(Char::isDigit) < 8) {
-            _state.update { it.copy(error = "Enter your mobile number") }
+    fun login(email: String, password: String) {
+        if (!validEmail(email) || password.isEmpty()) {
+            _state.update { it.copy(error = "Enter your email and password") }
             return
         }
         submit {
-            session.requestCode(phone)
-            _state.update { it.copy(busy = false, screen = CustomerScreen.EnterCode(phone.trim(), RESEND_SECONDS)) }
-            startCountdown()
+            try {
+                goHome(session.login(email, password))
+            } catch (e: ApiException) {
+                if (e.code != EMAIL_NOT_VERIFIED) throw e
+                // The server just emailed a code (unless it sent one a moment ago).
+                showCodeScreen(CustomerScreen.VerifyEmail(email.trim(), RESEND_SECONDS), e.message)
+            }
         }
     }
 
-    fun resendCode() {
-        val screen = _state.value.screen as? CustomerScreen.EnterCode ?: return
-        if (screen.resendInSeconds > 0) return
+    fun signUp(name: String, email: String, password: String) {
+        val error = when {
+            name.isBlank() -> "Enter your name"
+            !validEmail(email) -> "Enter a valid email"
+            password.length < MIN_PASSWORD -> "Use at least $MIN_PASSWORD characters for the password"
+            else -> null
+        }
+        if (error != null) {
+            _state.update { it.copy(error = error) }
+            return
+        }
         submit {
-            session.requestCode(screen.phone)
-            _state.update { it.copy(busy = false, screen = screen.copy(resendInSeconds = RESEND_SECONDS)) }
-            startCountdown()
+            session.signUp(name, email, password)
+            showCodeScreen(CustomerScreen.VerifyEmail(email.trim(), RESEND_SECONDS))
         }
     }
 
-    fun verify(code: String) {
-        val screen = _state.value.screen as? CustomerScreen.EnterCode ?: return
+    fun verifyEmail(code: String) {
+        val screen = _state.value.screen as? CustomerScreen.VerifyEmail ?: return
         if (code.length != CODE_LENGTH) {
             _state.update { it.copy(error = "Enter the $CODE_LENGTH-digit code") }
             return
         }
         submit {
-            val profile = session.verify(screen.phone, code)
+            val profile = session.verifyEmail(screen.email, code)
             countdown?.cancel()
             goHome(profile)
         }
     }
 
-    fun changeNumber() {
-        countdown?.cancel()
-        _state.value = CustomerUiState(screen = CustomerScreen.EnterPhone)
+    /** Another code, on the confirm or reset screen. */
+    fun resendCode() {
+        when (val screen = _state.value.screen) {
+            is CustomerScreen.VerifyEmail -> if (screen.resendInSeconds == 0) submit {
+                session.resendCode(screen.email)
+                showCodeScreen(screen.copy(resendInSeconds = RESEND_SECONDS), "We sent a new code.")
+            }
+            is CustomerScreen.ResetPassword -> if (screen.resendInSeconds == 0) submit {
+                session.forgotPassword(screen.email)
+                showCodeScreen(screen.copy(resendInSeconds = RESEND_SECONDS), "We sent a new code.")
+            }
+            else -> Unit
+        }
+    }
+
+    fun sendResetCode(email: String) {
+        if (!validEmail(email)) {
+            _state.update { it.copy(error = "Enter a valid email") }
+            return
+        }
+        submit {
+            session.forgotPassword(email)
+            showCodeScreen(CustomerScreen.ResetPassword(email.trim(), RESEND_SECONDS))
+        }
+    }
+
+    fun resetPassword(code: String, newPassword: String) {
+        val screen = _state.value.screen as? CustomerScreen.ResetPassword ?: return
+        val error = when {
+            code.length != CODE_LENGTH -> "Enter the $CODE_LENGTH-digit code"
+            newPassword.length < MIN_PASSWORD -> "Use at least $MIN_PASSWORD characters for the password"
+            else -> null
+        }
+        if (error != null) {
+            _state.update { it.copy(error = error) }
+            return
+        }
+        submit {
+            val profile = session.resetPassword(screen.email, code, newPassword)
+            countdown?.cancel()
+            goHome(profile)
+        }
+    }
+
+    /** [idToken] from Google's account picker. */
+    fun signInWithGoogle(idToken: String) {
+        submit { goHome(session.signInWithGoogle(idToken)) }
+    }
+
+    /** Google's picker failed on the phone (not a closed picker: that's no error). */
+    fun googleFailed(message: String?) {
+        _state.update { it.copy(busy = false, error = "Google sign-in didn't work" + (message?.let { ": $it" } ?: ".")) }
+    }
+
+    fun showSignIn(email: String = "") = show(CustomerScreen.SignIn(email))
+
+    fun showSignUp(email: String = "") = show(CustomerScreen.SignUp(email))
+
+    fun showForgotPassword(email: String = "") = show(CustomerScreen.ForgotPassword(email))
+
+    /** Back from a form: everything else goes back to signing in. */
+    fun back() {
+        val email = when (val screen = _state.value.screen) {
+            is CustomerScreen.SignUp -> screen.email
+            is CustomerScreen.VerifyEmail -> screen.email
+            is CustomerScreen.ForgotPassword -> screen.email
+            is CustomerScreen.ResetPassword -> screen.email
+            else -> ""
+        }
+        showSignIn(email)
     }
 
     /** Reloads the profile, vehicles and notifications. */
@@ -151,7 +240,7 @@ class CustomerViewModel(
                 throw e
             } catch (e: SessionExpiredException) {
                 session.logout()
-                _state.value = CustomerUiState(screen = CustomerScreen.EnterPhone, error = e.message)
+                _state.value = CustomerUiState(screen = CustomerScreen.SignIn(), error = e.message)
             } catch (e: Exception) {
                 _state.update { state ->
                     val current = state.screen as? CustomerScreen.Home ?: return@update state
@@ -219,7 +308,7 @@ class CustomerViewModel(
         viewModelScope.launch {
             val pushToken = runCatching { push.token() }.getOrNull()
             session.logout(pushToken)
-            _state.value = CustomerUiState(screen = CustomerScreen.EnterPhone)
+            _state.value = CustomerUiState(screen = CustomerScreen.SignIn())
         }
     }
 
@@ -250,16 +339,32 @@ class CustomerViewModel(
         }
     }
 
-    private fun startCountdown() {
+    private fun show(screen: CustomerScreen) {
+        countdown?.cancel()
+        _state.value = CustomerUiState(screen = screen)
+    }
+
+    /** Shows a screen with a code to enter, and counts down until another code can be asked for. */
+    private fun showCodeScreen(screen: CustomerScreen, notice: String? = null) {
+        _state.value = CustomerUiState(screen = screen, error = notice)
         countdown?.cancel()
         countdown = viewModelScope.launch {
             while (true) {
                 delay(1_000)
-                val screen = _state.value.screen as? CustomerScreen.EnterCode ?: break
-                if (screen.resendInSeconds <= 0) break
-                _state.update { it.copy(screen = screen.copy(resendInSeconds = screen.resendInSeconds - 1)) }
+                val next = when (val current = _state.value.screen) {
+                    is CustomerScreen.VerifyEmail -> current.takeIf { it.resendInSeconds > 0 }?.let { it.copy(resendInSeconds = it.resendInSeconds - 1) }
+                    is CustomerScreen.ResetPassword -> current.takeIf { it.resendInSeconds > 0 }?.let { it.copy(resendInSeconds = it.resendInSeconds - 1) }
+                    else -> null
+                } ?: break
+                _state.update { it.copy(screen = next) }
             }
         }
+    }
+
+    private fun validEmail(email: String): Boolean {
+        val trimmed = email.trim()
+        val at = trimmed.indexOf('@')
+        return at > 0 && trimmed.indexOf('.', at) > at + 1 && !trimmed.endsWith('.') && ' ' !in trimmed
     }
 
     /** Runs a call, showing progress and errors. */
@@ -283,6 +388,10 @@ class CustomerViewModel(
 
     companion object {
         const val CODE_LENGTH = 6
-        private const val RESEND_SECONDS = 30
+        const val MIN_PASSWORD = 8
+
+        /** The server waits a minute between codes. */
+        private const val RESEND_SECONDS = 60
+        private const val EMAIL_NOT_VERIFIED = "email_not_verified"
     }
 }

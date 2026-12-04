@@ -1,17 +1,23 @@
 package com.zeezaglobal.axleos.customerapp
 
+import com.zeezaglobal.axleos.FakeEmail
 import com.zeezaglobal.axleos.PASSWORD
 import com.zeezaglobal.axleos.api.CreateCustomerRequest
 import com.zeezaglobal.axleos.api.CreateVehicleRequest
 import com.zeezaglobal.axleos.api.CustomerDto
+import com.zeezaglobal.axleos.api.CustomerLoginRequest
+import com.zeezaglobal.axleos.api.CustomerSignUpRequest
 import com.zeezaglobal.axleos.api.CustomerTokenResponse
+import com.zeezaglobal.axleos.api.EmailRequest
+import com.zeezaglobal.axleos.api.GoogleSignInRequest
 import com.zeezaglobal.axleos.api.MyVehicleDto
 import com.zeezaglobal.axleos.api.RefreshRequest
 import com.zeezaglobal.axleos.api.RegisterRequest
-import com.zeezaglobal.axleos.api.RequestCodeRequest
+import com.zeezaglobal.axleos.api.ResetCustomerPasswordRequest
 import com.zeezaglobal.axleos.api.TokenResponse
-import com.zeezaglobal.axleos.api.VerifyCodeRequest
+import com.zeezaglobal.axleos.api.VerifyEmailRequest
 import com.zeezaglobal.axleos.authTest
+import com.zeezaglobal.axleos.signUpCustomer
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
@@ -27,13 +33,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Keeps every text, and the last sign-in code sent to each phone. */
-internal class FakeSms : SmsSender {
-    val codes = mutableMapOf<String, String>()
-    val messages = mutableListOf<Pair<String, String>>()
-    override suspend fun send(phone: String, message: String) {
-        messages += phone to message
-        Regex("code is (\\d{6})").find(message)?.let { codes[phone] = it.groupValues[1] }
+/** Accepts "google:<subject>:<email>:<name>" as a token, so tests don't need Google. */
+private object FakeGoogle : GoogleTokenVerifier {
+    override suspend fun verify(idToken: String): GoogleIdentity? {
+        val parts = idToken.split(":")
+        if (parts.size != 4 || parts[0] != "google") return null
+        return GoogleIdentity(subject = parts[1], email = parts[2], name = parts[3])
     }
 }
 
@@ -46,52 +51,71 @@ class CustomerAppTest {
             setBody(body)
         }
 
-    /** A workshop owner who has recorded a customer on 98470 12345 with one car. */
+    /** A workshop owner who has recorded customer Anu (anu@mail.test) with one car. */
     private suspend fun HttpClient.workshopWithCustomer(): TokenResponse {
         val owner = postJson("/auth/register", RegisterRequest("Owner", "owner@a.test", PASSWORD, "Axle Motors")).body<TokenResponse>()
         val branchId = owner.user.branchIds.single()
-        val customer = postJson("/customers", CreateCustomerRequest(branchId, "Anu", "98470 12345"), owner.accessToken).body<CustomerDto>()
-        assertEquals("+919847012345", customer.phone)
-        val car = postJson("/vehicles", CreateVehicleRequest(customer.id, "KL07AB1234", "Maruti", "Swift", 2019), owner.accessToken)
+        val created = postJson("/customers", CreateCustomerRequest(branchId, "Anu", "98470 12345", "Anu@Mail.test"), owner.accessToken)
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        assertEquals("anu@mail.test", created.body<CustomerDto>().email)
+        val car = postJson("/vehicles", CreateVehicleRequest(created.body<CustomerDto>().id, "KL07AB1234", "Maruti", "Swift", 2019), owner.accessToken)
         assertEquals(HttpStatusCode.Created, car.status, car.bodyAsText())
         return owner
     }
 
-    private suspend fun HttpClient.signIn(sms: FakeSms, phone: String): CustomerTokenResponse {
-        assertEquals(HttpStatusCode.NoContent, postJson("/customer-auth/request-code", RequestCodeRequest(phone)).status)
-        val code = sms.codes.values.last()
-        val response = postJson("/customer-auth/verify", VerifyCodeRequest(phone, code))
-        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
-        return response.body()
+    private suspend fun HttpClient.vehicles(token: String) = get("/customer/vehicles") { bearerAuth(token) }.body<List<MyVehicleDto>>()
+
+    @Test
+    fun customerSignsUpConfirmsTheirEmailAndSeesOnlyTheirVehicles() {
+        val mail = FakeEmail()
+        authTest(email = mail) { client ->
+            client.workshopWithCustomer()
+            // Typed differently from how the workshop entered it; both mean the same address.
+            val session = client.signUpCustomer(mail, " ANU@mail.test", name = "Anu K")
+            assertEquals("anu@mail.test", session.profile.email)
+            assertEquals("Anu K", session.profile.name)
+            assertEquals(listOf("Axle Motors"), session.profile.workshops)
+            assertEquals(listOf("KL07AB1234"), client.vehicles(session.accessToken).map { it.registrationNumber })
+            assertEquals("Axle Motors", client.vehicles(session.accessToken).single().workshopName)
+
+            // Signing in later with the password.
+            val login = client.postJson("/customer-auth/login", CustomerLoginRequest("anu@mail.test", PASSWORD))
+            assertEquals(HttpStatusCode.OK, login.status, login.bodyAsText())
+            assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/login", CustomerLoginRequest("anu@mail.test", "wrong-password")).status)
+            // The address is taken now.
+            assertEquals(HttpStatusCode.Conflict, client.postJson("/customer-auth/signup", CustomerSignUpRequest("X", "anu@mail.test", PASSWORD)).status)
+
+            // Someone else's email sees nothing.
+            val stranger = client.signUpCustomer(mail, "someone@mail.test", name = "Someone")
+            assertEquals(emptyList(), client.vehicles(stranger.accessToken))
+        }
     }
 
     @Test
-    fun customerSignsInWithAnSmsCodeAndSeesOnlyTheirVehicles() {
-        val sms = FakeSms()
-        authTest(sms = sms) { client ->
-            client.workshopWithCustomer()
-            // Typed differently from how the workshop entered it; both mean the same number.
-            val session = client.signIn(sms, "+91 9847012345")
-            assertEquals("Anu", session.profile.name)
-            assertEquals(listOf("Axle Motors"), session.profile.workshops)
-
-            val vehicles = client.get("/customer/vehicles") { bearerAuth(session.accessToken) }.body<List<MyVehicleDto>>()
-            assertEquals(listOf("KL07AB1234"), vehicles.map { it.registrationNumber })
-            assertEquals("Axle Motors", vehicles.single().workshopName)
-
-            // Someone else's number sees nothing.
-            val stranger = client.signIn(sms, "9000000000")
-            assertEquals("", stranger.profile.name)
-            assertEquals(emptyList(), client.get("/customer/vehicles") { bearerAuth(stranger.accessToken) }.body<List<MyVehicleDto>>())
+    fun anUnconfirmedAccountCantSignIn() {
+        val mail = FakeEmail()
+        authTest(email = mail) { client ->
+            assertEquals(HttpStatusCode.NoContent, client.postJson("/customer-auth/signup", CustomerSignUpRequest("Anu", "anu@mail.test", PASSWORD)).status)
+            val login = client.postJson("/customer-auth/login", CustomerLoginRequest("anu@mail.test", PASSWORD))
+            assertEquals(HttpStatusCode.Forbidden, login.status)
+            assertTrue("email_not_verified" in login.bodyAsText(), login.bodyAsText())
+            // Weak passwords and bad addresses are refused up front.
+            assertEquals(HttpStatusCode.BadRequest, client.postJson("/customer-auth/signup", CustomerSignUpRequest("Anu", "anu@mail.test", "123")).status)
+            assertEquals(HttpStatusCode.BadRequest, client.postJson("/customer-auth/signup", CustomerSignUpRequest("Anu", "not-an-email", PASSWORD)).status)
+            // A resend straight away is refused; the first code still works.
+            assertEquals(HttpStatusCode.TooManyRequests, client.postJson("/customer-auth/resend-code", EmailRequest("anu@mail.test")).status)
+            val confirmed = client.postJson("/customer-auth/verify-email", VerifyEmailRequest("anu@mail.test", mail.codes.getValue("anu@mail.test")))
+            assertEquals(HttpStatusCode.OK, confirmed.status, confirmed.bodyAsText())
+            assertEquals(HttpStatusCode.OK, client.postJson("/customer-auth/login", CustomerLoginRequest("anu@mail.test", PASSWORD)).status)
         }
     }
 
     @Test
     fun customerAndStaffTokensDontCross() {
-        val sms = FakeSms()
-        authTest(sms = sms) { client ->
+        val mail = FakeEmail()
+        authTest(email = mail) { client ->
             val owner = client.workshopWithCustomer()
-            val customer = client.signIn(sms, "9847012345")
+            val customer = client.signUpCustomer(mail, "anu@mail.test")
             assertEquals(HttpStatusCode.Unauthorized, client.get("/customers") { bearerAuth(customer.accessToken) }.status)
             assertEquals(HttpStatusCode.Unauthorized, client.get("/auth/me") { bearerAuth(customer.accessToken) }.status)
             assertEquals(HttpStatusCode.Unauthorized, client.get("/customer/vehicles") { bearerAuth(owner.accessToken) }.status)
@@ -101,39 +125,69 @@ class CustomerAppTest {
 
     @Test
     fun wrongCodesFailAndTooManyGuessesKillTheCode() {
-        val sms = FakeSms()
-        authTest(sms = sms) { client ->
-            val phone = "9847012345"
-            client.postJson("/customer-auth/request-code", RequestCodeRequest(phone))
-            val code = sms.codes.values.single()
+        val mail = FakeEmail()
+        authTest(email = mail) { client ->
+            client.postJson("/customer-auth/signup", CustomerSignUpRequest("Anu", "anu@mail.test", PASSWORD))
+            val code = mail.codes.getValue("anu@mail.test")
             val wrong = if (code == "000000") "111111" else "000000"
             repeat(CustomerAppService.MAX_ATTEMPTS) {
-                assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/verify", VerifyCodeRequest(phone, wrong)).status)
+                assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/verify-email", VerifyEmailRequest("anu@mail.test", wrong)).status)
             }
             // The right code no longer works after five wrong guesses.
-            assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/verify", VerifyCodeRequest(phone, code)).status)
+            assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/verify-email", VerifyEmailRequest("anu@mail.test", code)).status)
         }
     }
 
     @Test
-    fun codesWorkOnceAndCantBeResentStraightAway() {
-        val sms = FakeSms()
-        authTest(sms = sms) { client ->
-            val phone = "9847012345"
-            client.postJson("/customer-auth/request-code", RequestCodeRequest(phone))
-            assertEquals(HttpStatusCode.TooManyRequests, client.postJson("/customer-auth/request-code", RequestCodeRequest(phone)).status)
-            val code = sms.codes.values.single()
-            assertEquals(HttpStatusCode.OK, client.postJson("/customer-auth/verify", VerifyCodeRequest(phone, code)).status)
-            assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/verify", VerifyCodeRequest(phone, code)).status)
-            assertEquals(HttpStatusCode.BadRequest, client.postJson("/customer-auth/request-code", RequestCodeRequest("123")).status)
+    fun resettingThePasswordEndsOtherSessions() {
+        val mail = FakeEmail()
+        authTest(email = mail) { client ->
+            val first = client.signUpCustomer(mail, "anu@mail.test")
+            // Unknown addresses get the same answer, so it doesn't reveal who has an account.
+            assertEquals(HttpStatusCode.NoContent, client.postJson("/customer-auth/forgot-password", EmailRequest("nobody@mail.test")).status)
+            assertEquals(HttpStatusCode.NoContent, client.postJson("/customer-auth/forgot-password", EmailRequest("anu@mail.test")).status)
+            val code = mail.codes.getValue("anu@mail.test")
+            val reset = client.postJson("/customer-auth/reset-password", ResetCustomerPasswordRequest("anu@mail.test", code, "new-password-456"))
+            assertEquals(HttpStatusCode.OK, reset.status, reset.bodyAsText())
+            assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/refresh", RefreshRequest(first.refreshToken)).status)
+            assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/login", CustomerLoginRequest("anu@mail.test", PASSWORD)).status)
+            assertEquals(HttpStatusCode.OK, client.postJson("/customer-auth/login", CustomerLoginRequest("anu@mail.test", "new-password-456")).status)
         }
+    }
+
+    @Test
+    fun googleSignInCreatesOrLinksTheAccount() {
+        val mail = FakeEmail()
+        authTest(email = mail, google = FakeGoogle) { client ->
+            client.workshopWithCustomer()
+            assertTrue("true" in client.get("/customer-auth/options").bodyAsText())
+            // Someone signed up with Anu's address but never confirmed it: Google proves it's Anu's.
+            client.postJson("/customer-auth/signup", CustomerSignUpRequest("Not Anu", "anu@mail.test", PASSWORD))
+            val google = client.postJson("/customer-auth/google", GoogleSignInRequest("google:sub-1:anu@mail.test:Anu"))
+            assertEquals(HttpStatusCode.OK, google.status, google.bodyAsText())
+            val session = google.body<CustomerTokenResponse>()
+            assertEquals(listOf("KL07AB1234"), client.vehicles(session.accessToken).map { it.registrationNumber })
+            // That unconfirmed password was dropped.
+            assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/login", CustomerLoginRequest("anu@mail.test", PASSWORD)).status)
+
+            // A new Google user gets a new account; a bad token is refused.
+            val fresh = client.postJson("/customer-auth/google", GoogleSignInRequest("google:sub-2:new@mail.test:New Person")).body<CustomerTokenResponse>()
+            assertEquals("New Person", fresh.profile.name)
+            assertEquals(HttpStatusCode.Unauthorized, client.postJson("/customer-auth/google", GoogleSignInRequest("forged")).status)
+        }
+    }
+
+    @Test
+    fun googleSignInIsOffUnlessConfigured() = authTest { client ->
+        assertTrue("false" in client.get("/customer-auth/options").bodyAsText())
+        assertEquals(HttpStatusCode.BadRequest, client.postJson("/customer-auth/google", GoogleSignInRequest("google:sub-1:anu@mail.test:Anu")).status)
     }
 
     @Test
     fun refreshTokensRotateAndReuseEndsSessions() {
-        val sms = FakeSms()
-        authTest(sms = sms) { client ->
-            val first = client.signIn(sms, "9847012345")
+        val mail = FakeEmail()
+        authTest(email = mail) { client ->
+            val first = client.signUpCustomer(mail, "anu@mail.test")
             val second = client.postJson("/customer-auth/refresh", RefreshRequest(first.refreshToken))
             assertEquals(HttpStatusCode.OK, second.status)
             val renewed = second.body<CustomerTokenResponse>()

@@ -9,6 +9,7 @@ import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
 import java.util.UUID
 
 /** Every function must be called inside a database transaction (see AppDatabase.query). */
@@ -23,8 +24,9 @@ class CustomerRepository {
         if (branchIds.isEmpty()) emptyList()
         else toDtos(Customers.selectAll().where { Customers.branchId inList branchIds })
 
-    /** The same person at every workshop that has their number. */
-    fun listByPhone(phone: String): List<CustomerDto> = toDtos(Customers.selectAll().where { Customers.phone eq phone })
+    /** The same person at every workshop that has their (lowercase) email. */
+    fun listByEmail(email: String): List<CustomerDto> =
+        if (email.isBlank()) emptyList() else toDtos(Customers.selectAll().where { Customers.email eq email })
 
     fun findByPhone(branchId: String, phone: String): CustomerDto? =
         listInBranches(setOf(branchId)).firstOrNull { it.phone == phone }
@@ -40,6 +42,14 @@ class CustomerRepository {
             it[Customers.createdAt] = System.currentTimeMillis()
         }
         return findById(id)!!
+    }
+
+    fun update(id: String, name: String, phone: String, email: String) {
+        Customers.update({ Customers.id eq id }) {
+            it[Customers.name] = name
+            it[Customers.phone] = phone
+            it[Customers.email] = email
+        }
     }
 
     /** Newest first, each with how many vehicles they have. */

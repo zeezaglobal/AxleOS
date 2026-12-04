@@ -2,6 +2,7 @@ package com.zeezaglobal.axleos.customers
 
 import com.zeezaglobal.axleos.api.CreateCustomerRequest
 import com.zeezaglobal.axleos.api.CustomerDto
+import com.zeezaglobal.axleos.api.UpdateCustomerRequest
 import com.zeezaglobal.axleos.auth.Permission
 import com.zeezaglobal.axleos.auth.UserPrincipal
 import com.zeezaglobal.axleos.auth.canAccessBranch
@@ -45,7 +46,7 @@ class CustomerService(
         val email = request.email.trim().lowercase()
         Validation.personName(name)
         Validation.phone(phone)
-        if (email.isNotEmpty()) Validation.email(email)
+        Validation.email(email) // The customer signs in to the app with this email.
 
         return db.query {
             branches.findById(request.branchId) ?: throw NotFound("Branch not found")
@@ -53,6 +54,25 @@ class CustomerService(
                 throw Conflict("A customer with this phone number already exists in this branch")
             }
             customers.create(request.branchId, name, phone, email)
+        }
+    }
+
+    /** Fix a customer's details, e.g. add the email so they can see their vehicles in the app. */
+    suspend fun update(actor: UserPrincipal, id: String, request: UpdateCustomerRequest): CustomerDto {
+        actor.require(Permission.CUSTOMER_CREATE)
+        return db.query {
+            val current = findVisible(actor, id)
+            val name = request.name?.trim() ?: current.name
+            val phone = request.phone?.let { Validation.normalizePhone(it, countryCode) } ?: current.phone
+            val email = request.email?.trim()?.lowercase() ?: current.email
+            Validation.personName(name)
+            Validation.phone(phone)
+            if (email.isNotEmpty()) Validation.email(email)
+            if (phone != current.phone && customers.findByPhone(current.branchId, phone) != null) {
+                throw Conflict("A customer with this phone number already exists in this branch")
+            }
+            customers.update(id, name, phone, email)
+            customers.findById(id)!!
         }
     }
 

@@ -6,7 +6,6 @@ import com.zeezaglobal.axleos.api.CreateCustomerRequest
 import com.zeezaglobal.axleos.api.CreateVehicleRequest
 import com.zeezaglobal.axleos.api.CustomerDto
 import com.zeezaglobal.axleos.api.CustomerJobView
-import com.zeezaglobal.axleos.api.CustomerTokenResponse
 import com.zeezaglobal.axleos.api.JobDto
 import com.zeezaglobal.axleos.api.JobStage
 import com.zeezaglobal.axleos.api.JobVideoDto
@@ -17,18 +16,17 @@ import com.zeezaglobal.axleos.api.QuoteItem
 import com.zeezaglobal.axleos.api.QuoteResponseRequest
 import com.zeezaglobal.axleos.api.QuoteStatus
 import com.zeezaglobal.axleos.api.RegisterRequest
-import com.zeezaglobal.axleos.api.RequestCodeRequest
 import com.zeezaglobal.axleos.api.SendQuoteRequest
 import com.zeezaglobal.axleos.api.TokenResponse
 import com.zeezaglobal.axleos.api.VehicleDto
 import com.zeezaglobal.axleos.api.VehicleStatus
-import com.zeezaglobal.axleos.api.VerifyCodeRequest
 import com.zeezaglobal.axleos.api.VideoKind
 import com.zeezaglobal.axleos.api.formatRupees
 import com.zeezaglobal.axleos.auth.Role
 import com.zeezaglobal.axleos.authTest
 import com.zeezaglobal.axleos.createUser
-import com.zeezaglobal.axleos.customerapp.FakeSms
+import com.zeezaglobal.axleos.FakeEmail
+import com.zeezaglobal.axleos.signUpCustomer
 import com.zeezaglobal.axleos.login
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -71,13 +69,18 @@ class JobFlowTest {
     private class Shop(val owner: String, val desk: String, val mechanic: String, val mechanicId: String, val vehicle: VehicleDto)
 
     /** Axle Motors with front desk, mechanic Ravi, and customer Anu's Swift. */
-    private suspend fun HttpClient.shop(email: String = "owner@a.test", name: String = "Axle Motors", phone: String = "98470 12345"): Shop {
+    private suspend fun HttpClient.shop(
+        email: String = "owner@a.test",
+        name: String = "Axle Motors",
+        phone: String = "98470 12345",
+        customerEmail: String = "anu@mail.test",
+    ): Shop {
         val owner = postJson("/auth/register", RegisterRequest("Owner", email, PASSWORD, name)).body<TokenResponse>()
         val branchId = owner.user.branchIds.single()
         val domain = email.substringAfter("@")
         createUser(owner.accessToken, "desk@$domain", Role.FRONT_DESK, listOf(branchId))
         val mechanic = createUser(owner.accessToken, "ravi@$domain", Role.MECHANIC, listOf(branchId))
-        val customer = postJson("/customers", CreateCustomerRequest(branchId, "Anu", phone), owner.accessToken).body<CustomerDto>()
+        val customer = postJson("/customers", CreateCustomerRequest(branchId, "Anu", phone, customerEmail), owner.accessToken).body<CustomerDto>()
         val vehicle = postJson("/vehicles", CreateVehicleRequest(customer.id, "KL07AB1234", "Maruti", "Swift", 2019), owner.accessToken).body<VehicleDto>()
         return Shop(owner.accessToken, login("desk@$domain").accessToken, login("ravi@$domain").accessToken, mechanic.id, vehicle)
     }
@@ -90,8 +93,8 @@ class JobFlowTest {
 
     @Test
     fun mechanicIntroducesQuotesAndFinishesWhileTheCustomerFollowsAlong() {
-        val sms = FakeSms()
-        authTest(sms = sms) { client ->
+        val mail = FakeEmail()
+        authTest(email = mail) { client ->
             val shop = client.shop()
             val job = client.assign(shop)
             assertEquals(JobStage.ASSIGNED, job.stage)
@@ -103,19 +106,19 @@ class JobFlowTest {
             assertEquals(HttpStatusCode.Conflict, client.action(shop.mechanic, job.id, "introduce").status)
             assertEquals(HttpStatusCode.Conflict, client.upload(shop.mechanic, job.id, VideoKind.FINAL).status)
 
-            // 1. Introduction: the customer gets the link by SMS.
+            // 1. Introduction: the customer gets the link by email.
             val intro = client.upload(shop.mechanic, job.id, VideoKind.INTRO)
             assertEquals(HttpStatusCode.Created, intro.status, intro.bodyAsText())
             assertEquals(false, intro.body<JobVideoDto>().sent)
             assertEquals(JobStage.INTRODUCED, client.action(shop.mechanic, job.id, "introduce").body<JobDto>().stage)
-            val (to, text) = sms.messages.last()
-            assertEquals("+919847012345", to)
+            val (to, _, text) = mail.messages.last()
+            assertEquals("anu@mail.test", to)
             assertTrue(job.customerLink in text && "ravi" in text, text)
 
             // The link page shows the video, which streams in ranges.
             val page = client.get("/public/jobs/$token").body<CustomerJobView>()
             assertEquals(listOf(VideoKind.INTRO), page.videos.map { it.kind })
-            assertEquals("•••• 2345", page.maskedPhone)
+            assertEquals("an•••@mail.test", page.maskedEmail)
             val video = client.get(page.videos.single().url)
             assertContentEquals(VIDEO, video.bodyAsBytes())
             val range = client.get(page.videos.single().url) { header(HttpHeaders.Range, "bytes=0-9") }
@@ -129,10 +132,11 @@ class JobFlowTest {
             val quoted = client.postJson("/mechanic/jobs/${job.id}/quote", quote, shop.mechanic)
             assertEquals(HttpStatusCode.OK, quoted.status, quoted.bodyAsText())
             assertEquals(JobStage.QUOTE_SENT, quoted.body<JobDto>().stage)
-            assertTrue(formatRupees(330_000) in sms.messages.last().second, sms.messages.last().second)
+            val (_, subject, _) = mail.messages.last()
+            assertTrue(formatRupees(330_000) in subject, subject)
 
             // 3. The customer asks for changes in the app...
-            val anu = client.customer(sms, "9847012345")
+            val anu = client.signUpCustomer(mail, "anu@mail.test").accessToken
             val mine = client.get("/customer/jobs") { bearerAuth(anu) }.body<List<CustomerJobView>>().single()
             assertEquals(330_000, mine.quote!!.total)
             assertEquals(HttpStatusCode.BadRequest, client.postJson("/customer/jobs/${job.id}/quote", QuoteResponseRequest(false), anu).status)
@@ -142,16 +146,16 @@ class JobFlowTest {
             val askedCar = client.get("/customer/vehicles") { bearerAuth(anu) }.body<List<MyVehicleDto>>().single()
             assertEquals(JobService.CHANGES_REQUESTED_NOTE, askedCar.statusNote)
 
-            // ...the mechanic sends a new version, and the customer accepts it from the link page with an SMS code.
+            // ...the mechanic sends a new version, and the customer accepts it from the link page with an emailed code.
             client.postJson("/mechanic/jobs/${job.id}/quote", SendQuoteRequest(listOf(QuoteItem("Brake pads", 250_000))), shop.mechanic)
             val staffView = client.get("/mechanic/jobs/${job.id}") { bearerAuth(shop.mechanic) }.body<JobDto>()
             assertEquals(listOf(QuoteStatus.PENDING, QuoteStatus.CHANGES_REQUESTED), staffView.quotes.map { it.status })
             assertEquals("Skip the labour charge?", staffView.quotes[1].customerComment)
 
             assertEquals(HttpStatusCode.NoContent, client.post("/public/jobs/$token/request-code").status)
-            val wrong = client.postJson("/public/jobs/$token/quote", LinkQuoteResponseRequest("000000".takeIf { it != sms.codes.values.last() } ?: "111111", accept = true))
+            val wrong = client.postJson("/public/jobs/$token/quote", LinkQuoteResponseRequest("000000".takeIf { it != mail.codes["anu@mail.test"] } ?: "111111", accept = true))
             assertEquals(HttpStatusCode.Unauthorized, wrong.status)
-            val accepted = client.postJson("/public/jobs/$token/quote", LinkQuoteResponseRequest(sms.codes["+919847012345"]!!, accept = true))
+            val accepted = client.postJson("/public/jobs/$token/quote", LinkQuoteResponseRequest(mail.codes.getValue("anu@mail.test"), accept = true))
             assertEquals(HttpStatusCode.OK, accepted.status, accepted.bodyAsText())
             assertEquals(JobStage.QUOTE_ACCEPTED, accepted.body<CustomerJobView>().stage)
             assertEquals(2, accepted.body<CustomerJobView>().quote!!.version)
@@ -175,7 +179,7 @@ class JobFlowTest {
     fun onlyTheAssignedMechanicWorksTheJobAndOnlyDeskRolesAssign() {
         authTest { client ->
             val shop = client.shop()
-            val other = client.shop("owner@b.test", "Other Garage", "9000000001")
+            val other = client.shop("owner@b.test", "Other Garage", "9000000001", "other@mail.test")
             // A mechanic from another workshop can't be assigned, and mechanics can't assign.
             assertEquals(HttpStatusCode.BadRequest, client.postJson("/jobs", AssignJobRequest(shop.vehicle.id, other.mechanicId), shop.desk).status)
             assertEquals(HttpStatusCode.Forbidden, client.postJson("/jobs", AssignJobRequest(shop.vehicle.id, shop.mechanicId), shop.mechanic).status)
@@ -207,11 +211,6 @@ class JobFlowTest {
         assertEquals("₹500", formatRupees(50_000))
         assertEquals("₹1,250.50", formatRupees(125_050))
         assertEquals("₹12,34,567.05", formatRupees(123_456_705))
-    }
-
-    private suspend fun HttpClient.customer(sms: FakeSms, phone: String): String {
-        postJson("/customer-auth/request-code", RequestCodeRequest(phone))
-        return postJson("/customer-auth/verify", VerifyCodeRequest(phone, sms.codes.values.last())).body<CustomerTokenResponse>().accessToken
     }
 
     private companion object {

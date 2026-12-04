@@ -19,8 +19,8 @@ class AppDatabase(config: DatabaseConfig) {
             // Also adds columns introduced since the database was created (e.g. vehicles.status).
             @Suppress("DEPRECATION")
             SchemaUtils.createMissingTablesAndColumns(
-                Users, Branches, UserBranches, RefreshTokens, Customers, Vehicles, PhoneCodes, CustomerRefreshTokens,
-                DeviceTokens, CustomerNotifications,
+                Users, Branches, UserBranches, RefreshTokens, Customers, Vehicles,
+                CustomerAccounts, EmailCodes, CustomerRefreshTokens, DeviceTokens, CustomerNotifications,
                 StaffDeviceTokens, Jobs, JobVideos, Quotes,
             )
         }

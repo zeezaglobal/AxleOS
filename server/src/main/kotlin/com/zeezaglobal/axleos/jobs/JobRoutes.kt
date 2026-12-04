@@ -75,10 +75,10 @@ fun Route.jobRoutes(service: JobService) {
     }
     authenticate(CUSTOMER_AUTH) {
         route("/customer/jobs") {
-            get { call.respond(service.customerJobs(call.currentCustomer().phone)) }
+            get { call.respond(service.customerJobs(call.currentCustomer().email)) }
             post("/{id}/quote") {
                 val request = call.receive<QuoteResponseRequest>()
-                call.respond(service.respondAsCustomer(call.currentCustomer().phone, call.parameters["id"]!!, request))
+                call.respond(service.respondAsCustomer(call.currentCustomer().email, call.parameters["id"]!!, request))
             }
         }
     }

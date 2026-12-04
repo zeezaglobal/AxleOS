@@ -6,24 +6,22 @@ import com.zeezaglobal.axleos.api.CreateCustomerRequest
 import com.zeezaglobal.axleos.api.CreateVehicleRequest
 import com.zeezaglobal.axleos.api.CustomerDto
 import com.zeezaglobal.axleos.api.CustomerNotificationDto
-import com.zeezaglobal.axleos.api.CustomerTokenResponse
 import com.zeezaglobal.axleos.api.DevicePlatform
 import com.zeezaglobal.axleos.api.MyVehicleDto
 import com.zeezaglobal.axleos.api.NotificationKind
 import com.zeezaglobal.axleos.api.RegisterDeviceRequest
 import com.zeezaglobal.axleos.api.RegisterRequest
-import com.zeezaglobal.axleos.api.RequestCodeRequest
 import com.zeezaglobal.axleos.api.SendAnnouncementRequest
 import com.zeezaglobal.axleos.api.TokenResponse
 import com.zeezaglobal.axleos.api.UnregisterDeviceRequest
 import com.zeezaglobal.axleos.api.UpdateVehicleStatusRequest
 import com.zeezaglobal.axleos.api.VehicleDto
 import com.zeezaglobal.axleos.api.VehicleStatus
-import com.zeezaglobal.axleos.api.VerifyCodeRequest
 import com.zeezaglobal.axleos.auth.Role
 import com.zeezaglobal.axleos.authTest
 import com.zeezaglobal.axleos.createUser
-import com.zeezaglobal.axleos.customerapp.FakeSms
+import com.zeezaglobal.axleos.FakeEmail
+import com.zeezaglobal.axleos.signUpCustomer
 import com.zeezaglobal.axleos.login
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -68,31 +66,33 @@ class NotificationTest {
 
     private class Workshop(val owner: TokenResponse, val branchId: String, val vehicle: VehicleDto)
 
-    /** "Axle Motors" with customer Anu (98470 12345) and her Swift. */
-    private suspend fun HttpClient.workshop(email: String = "owner@a.test", name: String = "Axle Motors", phone: String = "98470 12345"): Workshop {
+    /** "Axle Motors" with customer Anu (98470 12345, anu@mail.test) and her Swift. */
+    private suspend fun HttpClient.workshop(
+        email: String = "owner@a.test",
+        name: String = "Axle Motors",
+        phone: String = "98470 12345",
+        customerEmail: String = "anu@mail.test",
+    ): Workshop {
         val owner = postJson("/auth/register", RegisterRequest("Owner", email, PASSWORD, name)).body<TokenResponse>()
         val branchId = owner.user.branchIds.single()
-        val customer = postJson("/customers", CreateCustomerRequest(branchId, "Anu", phone), owner.accessToken).body<CustomerDto>()
+        val customer = postJson("/customers", CreateCustomerRequest(branchId, "Anu", phone, customerEmail), owner.accessToken).body<CustomerDto>()
         val vehicle = postJson("/vehicles", CreateVehicleRequest(customer.id, "KL07AB1234", "Maruti", "Swift", 2019), owner.accessToken).body<VehicleDto>()
         return Workshop(owner, branchId, vehicle)
     }
 
-    private suspend fun HttpClient.customer(sms: FakeSms, phone: String): String {
-        postJson("/customer-auth/request-code", RequestCodeRequest(phone))
-        return postJson("/customer-auth/verify", VerifyCodeRequest(phone, sms.codes.values.last())).body<CustomerTokenResponse>().accessToken
-    }
+    private suspend fun HttpClient.customer(mail: FakeEmail, email: String): String = signUpCustomer(mail, email).accessToken
 
     private suspend fun HttpClient.inbox(token: String) =
         get("/customer/notifications") { bearerAuth(token) }.body<List<CustomerNotificationDto>>()
 
     @Test
     fun statusChangeIsPushedToTheOwnersPhonesAndSavedInTheirInbox() {
-        val sms = FakeSms()
+        val mail = FakeEmail()
         val push = FakePush()
-        authTest(sms = sms, push = push) { client ->
+        authTest(email = mail, push = push) { client ->
             val shop = client.workshop()
             assertEquals(VehicleStatus.CHECKED_IN, shop.vehicle.status)
-            val anu = client.customer(sms, "9847012345")
+            val anu = client.customer(mail, "anu@mail.test")
             assertEquals(HttpStatusCode.NoContent, client.postJson("/customer/devices", RegisterDeviceRequest("anu-phone", DevicePlatform.ANDROID), anu).status)
             assertEquals(HttpStatusCode.NoContent, client.postJson("/customer/devices", RegisterDeviceRequest("anu-ipad", DevicePlatform.IOS), anu).status)
 
@@ -124,7 +124,7 @@ class NotificationTest {
         val push = FakePush()
         authTest(push = push) { client ->
             val shop = client.workshop()
-            val other = client.workshop("owner@b.test", "Other Garage", "9000000001")
+            val other = client.workshop("owner@b.test", "Other Garage", "9000000001", "other@mail.test")
             client.createUser(shop.owner.accessToken, "mech@a.test", Role.MECHANIC, listOf(shop.branchId))
             client.createUser(shop.owner.accessToken, "staff@a.test", Role.STAFF, listOf(shop.branchId))
             val mechanic = client.login("mech@a.test").accessToken
@@ -142,13 +142,13 @@ class NotificationTest {
 
     @Test
     fun announcementsReachEveryCustomerOfTheWorkshopOnly() {
-        val sms = FakeSms()
+        val mail = FakeEmail()
         val push = FakePush(dead = setOf("old-phone"))
-        authTest(sms = sms, push = push) { client ->
+        authTest(email = mail, push = push) { client ->
             val shop = client.workshop()
-            client.workshop("owner@b.test", "Other Garage", "9000000001")
-            val anu = client.customer(sms, "9847012345")
-            val outsider = client.customer(sms, "9000000001")
+            client.workshop("owner@b.test", "Other Garage", "9000000001", "other@mail.test")
+            val anu = client.customer(mail, "anu@mail.test")
+            val outsider = client.customer(mail, "other@mail.test")
             client.postJson("/customer/devices", RegisterDeviceRequest("anu-phone", DevicePlatform.ANDROID), anu)
             client.postJson("/customer/devices", RegisterDeviceRequest("old-phone", DevicePlatform.ANDROID), anu)
             client.postJson("/customer/devices", RegisterDeviceRequest("outsider-phone", DevicePlatform.IOS), outsider)

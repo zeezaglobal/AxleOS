@@ -32,18 +32,18 @@ fun Route.notificationRoutes(service: NotificationService) {
     authenticate(CUSTOMER_AUTH) {
         route("/customer") {
             post("/devices") {
-                service.registerDevice(call.currentCustomer().phone, call.receive<RegisterDeviceRequest>())
+                service.registerDevice(call.currentCustomer().email, call.receive<RegisterDeviceRequest>())
                 call.respond(HttpStatusCode.NoContent)
             }
             post("/devices/remove") {
-                service.unregisterDevice(call.currentCustomer().phone, call.receive<UnregisterDeviceRequest>().token)
+                service.unregisterDevice(call.currentCustomer().email, call.receive<UnregisterDeviceRequest>().token)
                 call.respond(HttpStatusCode.NoContent)
             }
             get("/notifications") {
-                call.respond(service.inbox(call.currentCustomer().phone))
+                call.respond(service.inbox(call.currentCustomer().email))
             }
             post("/notifications/read") {
-                service.markAllRead(call.currentCustomer().phone)
+                service.markAllRead(call.currentCustomer().email)
                 call.respond(HttpStatusCode.NoContent)
             }
         }

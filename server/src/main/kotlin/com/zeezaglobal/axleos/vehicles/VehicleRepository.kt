@@ -82,6 +82,7 @@ class VehicleRepository {
         customerId = row[Vehicles.customerId],
         customerName = row[Customers.name],
         customerPhone = row[Customers.phone],
+        customerEmail = row[Customers.email],
         registrationNumber = row[Vehicles.registrationNumber],
         make = row[Vehicles.make],
         model = row[Vehicles.model],

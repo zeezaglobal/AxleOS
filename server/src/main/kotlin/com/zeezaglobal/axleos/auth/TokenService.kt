@@ -37,13 +37,13 @@ class TokenService(private val config: JwtConfig) {
         .withClaim(TYPE_CLAIM, CUSTOMER_TYPE)
         .build()
 
-    /** Customer-app access token; the subject is the customer's verified phone number. */
-    fun createCustomerAccessToken(phone: String): String {
+    /** Customer-app access token; the subject is the customer's verified email address. */
+    fun createCustomerAccessToken(email: String): String {
         val now = System.currentTimeMillis()
         return JWT.create()
             .withIssuer(config.issuer)
             .withAudience(config.audience)
-            .withSubject(phone)
+            .withSubject(email)
             .withJWTId(UUID.randomUUID().toString())
             .withClaim(TYPE_CLAIM, CUSTOMER_TYPE)
             .withIssuedAt(Date(now))

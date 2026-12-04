@@ -11,8 +11,13 @@ import com.zeezaglobal.axleos.config.AppConfig
 import com.zeezaglobal.axleos.config.BootstrapAdmin
 import com.zeezaglobal.axleos.config.DatabaseConfig
 import com.zeezaglobal.axleos.config.JwtConfig
-import com.zeezaglobal.axleos.customerapp.LogSmsSender
-import com.zeezaglobal.axleos.customerapp.SmsSender
+import com.zeezaglobal.axleos.api.CustomerSignUpRequest
+import com.zeezaglobal.axleos.api.CustomerTokenResponse
+import com.zeezaglobal.axleos.api.VerifyEmailRequest
+import com.zeezaglobal.axleos.customerapp.EmailSender
+import com.zeezaglobal.axleos.customerapp.GoogleTokenVerifier
+import com.zeezaglobal.axleos.customerapp.LogEmailSender
+import com.zeezaglobal.axleos.customerapp.NoGoogleSignIn
 import com.zeezaglobal.axleos.notifications.LogPushSender
 import com.zeezaglobal.axleos.notifications.PushSender
 import io.ktor.client.HttpClient
@@ -55,11 +60,12 @@ fun testConfig(loginAttemptsPerMinute: Int = 1_000) = AppConfig(
 /** Runs [block] against the real app module with a JSON client. */
 fun authTest(
     config: AppConfig = testConfig(),
-    sms: SmsSender = LogSmsSender(),
+    email: EmailSender = LogEmailSender(),
+    google: GoogleTokenVerifier = NoGoogleSignIn,
     push: PushSender = LogPushSender(),
     block: suspend ApplicationTestBuilder.(HttpClient) -> Unit,
 ) = testApplication {
-    application { module(config, sms, push) }
+    application { module(config, email, google, push) }
     val client = createClient { install(ContentNegotiation) { json(AppJson) } }
     block(client)
 }
@@ -101,5 +107,30 @@ suspend fun HttpClient.createUserRaw(
 suspend fun HttpClient.createUser(token: String, email: String, role: Role, branchIds: List<String>): UserDto {
     val response = createUserRaw(token, email, role, branchIds)
     assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
+    return response.body()
+}
+
+/** Keeps every email, and the last code sent to each address. */
+class FakeEmail : EmailSender {
+    val codes = mutableMapOf<String, String>()
+    val messages = mutableListOf<Triple<String, String, String>>()
+    override suspend fun send(to: String, subject: String, body: String) {
+        messages += Triple(to, subject, body)
+        Regex("""^(\d{6})$""", RegexOption.MULTILINE).find(body)?.let { codes[to] = it.groupValues[1] }
+    }
+}
+
+private suspend inline fun <reified T> HttpClient.postBody(path: String, body: T): HttpResponse = post(path) {
+    contentType(ContentType.Application.Json)
+    setBody(body)
+}
+
+/** Signs a customer up with [email] and confirms it with the emailed code. */
+suspend fun HttpClient.signUpCustomer(mail: FakeEmail, email: String, name: String = "Anu"): CustomerTokenResponse {
+    val signUp = postBody("/customer-auth/signup", CustomerSignUpRequest(name, email, PASSWORD))
+    assertEquals(HttpStatusCode.NoContent, signUp.status, signUp.bodyAsText())
+    val code = mail.codes.getValue(email.trim().lowercase())
+    val response = postBody("/customer-auth/verify-email", VerifyEmailRequest(email, code))
+    assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
     return response.body()
 }

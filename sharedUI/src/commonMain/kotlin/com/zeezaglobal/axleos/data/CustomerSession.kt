@@ -10,7 +10,7 @@ import com.zeezaglobal.axleos.api.RegisterDeviceRequest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Signs the customer in with an SMS code, keeps them signed in, and loads their vehicles. */
+/** Signs the customer in (email and password, or Google), keeps them signed in, and loads their vehicles. */
 class CustomerSession(
     private val api: CustomerApi,
     private val tokenStore: TokenStore,
@@ -18,9 +18,22 @@ class CustomerSession(
     private var tokens: CustomerTokenResponse? = null
     private val refreshLock = Mutex()
 
-    suspend fun requestCode(phone: String) = api.requestCode(phone.trim())
+    suspend fun googleEnabled(): Boolean = api.googleEnabled()
 
-    suspend fun verify(phone: String, code: String): CustomerProfile = start(api.verify(phone.trim(), code.trim()))
+    suspend fun signUp(name: String, email: String, password: String) = api.signUp(name.trim(), email.trim(), password)
+
+    suspend fun verifyEmail(email: String, code: String): CustomerProfile = start(api.verifyEmail(email.trim(), code.trim()))
+
+    suspend fun resendCode(email: String) = api.resendCode(email.trim())
+
+    suspend fun login(email: String, password: String): CustomerProfile = start(api.login(email.trim(), password))
+
+    suspend fun signInWithGoogle(idToken: String): CustomerProfile = start(api.google(idToken))
+
+    suspend fun forgotPassword(email: String) = api.forgotPassword(email.trim())
+
+    suspend fun resetPassword(email: String, code: String, newPassword: String): CustomerProfile =
+        start(api.resetPassword(email.trim(), code.trim(), newPassword))
 
     /** Signs back in with the saved refresh token, or returns null if there isn't a valid one. */
     suspend fun restore(): CustomerProfile? {
@@ -28,7 +41,7 @@ class CustomerSession(
         return try {
             start(api.refresh(saved))
         } catch (e: ApiException) {
-            // Expired, revoked or reused: forget it and ask for the phone number again.
+            // Expired, revoked or reused: forget it and ask them to sign in again.
             tokenStore.saveRefreshToken(null)
             null
         }

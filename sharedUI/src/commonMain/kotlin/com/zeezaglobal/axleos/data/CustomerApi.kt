@@ -1,6 +1,10 @@
 package com.zeezaglobal.axleos.data
 
 import com.zeezaglobal.axleos.api.CustomerJobView
+import com.zeezaglobal.axleos.api.CustomerLoginRequest
+import com.zeezaglobal.axleos.api.CustomerSignUpRequest
+import com.zeezaglobal.axleos.api.EmailRequest
+import com.zeezaglobal.axleos.api.GoogleSignInRequest
 import com.zeezaglobal.axleos.api.CustomerNotificationDto
 import com.zeezaglobal.axleos.api.CustomerProfile
 import com.zeezaglobal.axleos.api.CustomerTokenResponse
@@ -10,9 +14,9 @@ import com.zeezaglobal.axleos.api.MyVehicleDto
 import com.zeezaglobal.axleos.api.QuoteResponseRequest
 import com.zeezaglobal.axleos.api.RefreshRequest
 import com.zeezaglobal.axleos.api.RegisterDeviceRequest
-import com.zeezaglobal.axleos.api.RequestCodeRequest
+import com.zeezaglobal.axleos.api.ResetCustomerPasswordRequest
 import com.zeezaglobal.axleos.api.UnregisterDeviceRequest
-import com.zeezaglobal.axleos.api.VerifyCodeRequest
+import com.zeezaglobal.axleos.api.VerifyEmailRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
@@ -26,10 +30,14 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** An error the server answered with, e.g. wrong code (401) or asking again too soon (429). */
-class ApiException(val status: Int, override val message: String) : Exception(message)
+/**
+ * An error the server answered with, e.g. wrong code (401) or asking again too soon (429).
+ * [code] is the server's error code, e.g. "email_not_verified".
+ */
+class ApiException(val status: Int, override val message: String, val code: String = "") : Exception(message)
 
 /** The saved sign-in can't be renewed (expired, revoked or signed out elsewhere). */
 class SessionExpiredException : Exception("Your session ended. Sign in again.")
@@ -56,12 +64,36 @@ class CustomerApi(private val baseUrl: String) {
         }
     }
 
-    suspend fun requestCode(phone: String) {
-        post("/customer-auth/request-code", RequestCodeRequest(phone)).bodyOrThrow<Unit>()
+    /** Which sign-in methods the server offers. Google is off if the server isn't set up for it. */
+    suspend fun googleEnabled(): Boolean = runCatching {
+        client.get("$baseUrl/customer-auth/options").body<AuthOptions>().google
+    }.getOrDefault(false)
+
+    /** Emails a code to confirm the address. */
+    suspend fun signUp(name: String, email: String, password: String) {
+        post("/customer-auth/signup", CustomerSignUpRequest(name, email, password)).bodyOrThrow<Unit>()
     }
 
-    suspend fun verify(phone: String, code: String): CustomerTokenResponse =
-        post("/customer-auth/verify", VerifyCodeRequest(phone, code)).bodyOrThrow()
+    suspend fun verifyEmail(email: String, code: String): CustomerTokenResponse =
+        post("/customer-auth/verify-email", VerifyEmailRequest(email, code)).bodyOrThrow()
+
+    suspend fun resendCode(email: String) {
+        post("/customer-auth/resend-code", EmailRequest(email)).bodyOrThrow<Unit>()
+    }
+
+    /** Throws ApiException with code "email_not_verified" until the address is confirmed. */
+    suspend fun login(email: String, password: String): CustomerTokenResponse =
+        post("/customer-auth/login", CustomerLoginRequest(email, password)).bodyOrThrow()
+
+    suspend fun google(idToken: String): CustomerTokenResponse =
+        post("/customer-auth/google", GoogleSignInRequest(idToken)).bodyOrThrow()
+
+    suspend fun forgotPassword(email: String) {
+        post("/customer-auth/forgot-password", EmailRequest(email)).bodyOrThrow<Unit>()
+    }
+
+    suspend fun resetPassword(email: String, code: String, newPassword: String): CustomerTokenResponse =
+        post("/customer-auth/reset-password", ResetCustomerPasswordRequest(email, code, newPassword)).bodyOrThrow()
 
     suspend fun refresh(refreshToken: String): CustomerTokenResponse =
         post("/customer-auth/refresh", RefreshRequest(refreshToken)).bodyOrThrow()
@@ -107,8 +139,12 @@ class CustomerApi(private val baseUrl: String) {
 
     private suspend inline fun <reified T> HttpResponse.bodyOrThrow(): T {
         if (status.isSuccess()) return if (T::class == Unit::class) Unit as T else body()
-        val message = runCatching { body<ErrorResponse>().message }.getOrNull()
+        val error = runCatching { body<ErrorResponse>() }.getOrNull()
+        val message = error?.message
             ?: if (status.value == 429) "Too many attempts. Wait a minute and try again." else "Request failed (${status.value})"
-        throw ApiException(status.value, message)
+        throw ApiException(status.value, message, error?.error.orEmpty())
     }
 }
+
+@Serializable
+private data class AuthOptions(val google: Boolean = false)

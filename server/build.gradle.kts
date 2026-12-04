@@ -35,6 +35,7 @@ dependencies {
     implementation(libs.exposed.jdbc)
     implementation(libs.bcrypt)
     implementation(libs.firebase.admin)
+    implementation(libs.angus.mail)
     runtimeOnly(libs.h2)
     runtimeOnly(libs.postgresql)
     testImplementation(libs.ktor.serverTestHost)

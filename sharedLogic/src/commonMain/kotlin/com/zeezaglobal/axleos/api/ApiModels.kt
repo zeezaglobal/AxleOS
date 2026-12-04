@@ -104,12 +104,21 @@ data class CustomerDto(
     val createdAt: Long,
 )
 
+/** [email] is required: it's how the customer signs in to the app and gets job updates. */
 @Serializable
 data class CreateCustomerRequest(
     val branchId: String,
     val name: String,
     val phone: String,
     val email: String = "",
+)
+
+/** Changes a customer's details; leave a field null to keep it. */
+@Serializable
+data class UpdateCustomerRequest(
+    val name: String? = null,
+    val phone: String? = null,
+    val email: String? = null,
 )
 
 // ---- Vehicles ----
@@ -122,6 +131,8 @@ data class VehicleDto(
     val customerId: String,
     val customerName: String,
     val customerPhone: String,
+    /** Where the customer signs in to the app and gets job emails; empty if the workshop has none. */
+    val customerEmail: String = "",
     /** Number plate, stored in capitals without spaces or dashes, e.g. "KL07AB1234". */
     val registrationNumber: String,
     val make: String,
@@ -149,20 +160,39 @@ data class CreateVehicleRequest(
     val color: String = "",
 )
 
-// ---- Customer app (phone + SMS code) ----
+// ---- Customer app (email + password, or Google) ----
 
-/** Sends a one-time code to this phone. Always succeeds, so it doesn't reveal who is a customer. */
+/** Creates an account; a code is emailed to confirm the address before it can be used. */
 @Serializable
-data class RequestCodeRequest(val phone: String)
+data class CustomerSignUpRequest(val name: String, val email: String, val password: String)
 
 @Serializable
-data class VerifyCodeRequest(val phone: String, val code: String)
+data class CustomerLoginRequest(val email: String, val password: String)
 
-/** The signed-in customer. Their identity is their verified phone number. */
+/** Confirms the email address with the code sent to it, and signs in. */
+@Serializable
+data class VerifyEmailRequest(val email: String, val code: String)
+
+/** For "send the code again" and "forgot password". Always succeeds, so it doesn't reveal who has an account. */
+@Serializable
+data class EmailRequest(val email: String)
+
+/** Sets a new password with the code from the "forgot password" email, and signs in. */
+@Serializable
+data class ResetCustomerPasswordRequest(val email: String, val code: String, val newPassword: String)
+
+/** The ID token from Google sign-in on the phone (Credential Manager on Android). */
+@Serializable
+data class GoogleSignInRequest(val idToken: String)
+
+/**
+ * The signed-in customer. Their identity is their verified email address; they see every vehicle
+ * a workshop recorded under that email.
+ */
 @Serializable
 data class CustomerProfile(
-    val phone: String,
-    /** From the workshop's records; empty if no workshop has added this number yet. */
+    val email: String,
+    /** The name on the account, or from a workshop's records. */
     val name: String,
     /** Workshops that have this customer on record. */
     val workshops: List<String>,

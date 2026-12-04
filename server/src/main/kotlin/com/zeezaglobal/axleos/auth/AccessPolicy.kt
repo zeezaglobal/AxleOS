@@ -55,7 +55,7 @@ fun UserPrincipal.canView(user: UserRecord): Boolean {
     return role.isGlobal || user.branchIds.any { it in branchIds }
 }
 
-/** A signed-in customer-app user. They can only ever reach records with this verified phone number. */
-data class CustomerPrincipal(val phone: String)
+/** A signed-in customer-app user. They can only ever reach records with this verified email (lowercase). */
+data class CustomerPrincipal(val email: String)
 
 fun ApplicationCall.currentCustomer(): CustomerPrincipal = principal<CustomerPrincipal>() ?: throw Unauthorized()

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zeezaglobal.axleos.customer.CustomerApp
 import com.zeezaglobal.axleos.customer.CustomerViewModel
 import com.zeezaglobal.axleos.data.CustomerApi
+import com.zeezaglobal.axleos.data.GoogleSignIn
 import com.zeezaglobal.axleos.data.InMemoryTokenStore
 import com.zeezaglobal.axleos.data.NoPushClient
 import com.zeezaglobal.axleos.data.PushClient
@@ -19,17 +20,19 @@ import com.zeezaglobal.axleos.ui.AxleTheme
  * @param serverUrl where the AxleOS Ktor server runs, e.g. "http://localhost:8080".
  * @param tokenStore keeps the customer signed in between launches.
  * @param push this phone's push notifications (Firebase Cloud Messaging).
+ * @param google Google sign-in on this phone; null hides the Google button.
  */
 @Composable
 fun App(
     serverUrl: String = "http://localhost:$SERVER_PORT",
     tokenStore: TokenStore = InMemoryTokenStore(),
     push: PushClient = NoPushClient,
+    google: GoogleSignIn? = null,
 ) {
     val viewModel = viewModel { CustomerViewModel(CustomerApi(serverUrl), tokenStore, serverUrl, push) }
     AxleTheme {
         Surface(color = MaterialTheme.colorScheme.background) {
-            CustomerApp(viewModel)
+            CustomerApp(viewModel, google)
         }
     }
 }

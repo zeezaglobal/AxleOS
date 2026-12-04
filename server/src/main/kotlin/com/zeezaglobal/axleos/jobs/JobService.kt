@@ -24,7 +24,7 @@ import com.zeezaglobal.axleos.auth.require
 import com.zeezaglobal.axleos.auth.requireBranchAccess
 import com.zeezaglobal.axleos.branches.BranchRepository
 import com.zeezaglobal.axleos.customerapp.CustomerAppService
-import com.zeezaglobal.axleos.customerapp.SmsSender
+import com.zeezaglobal.axleos.customerapp.EmailSender
 import com.zeezaglobal.axleos.customers.CustomerRepository
 import com.zeezaglobal.axleos.db.AppDatabase
 import com.zeezaglobal.axleos.notifications.NotificationService
@@ -43,7 +43,7 @@ import java.util.UUID
 
 /**
  * Service jobs (see api/Jobs.kt): staff assign a mechanic, the mechanic sends videos and a quote,
- * the customer answers. Each step the customer should know about goes to them by push, inbox and SMS.
+ * the customer answers. Each step the customer should know about goes to them by push, inbox and email.
  */
 class JobService(
     private val db: AppDatabase,
@@ -55,7 +55,7 @@ class JobService(
     private val videos: VideoStore,
     private val notifications: NotificationService,
     private val customerApp: CustomerAppService,
-    private val sms: SmsSender,
+    private val email: EmailSender,
     private val publicWebUrl: String,
 ) {
     private val log = LoggerFactory.getLogger(JobService::class.java)
@@ -231,17 +231,17 @@ class JobService(
 
     // ---- Customer (app) ----
 
-    /** Jobs on every vehicle recorded under the customer's phone, newest first. */
-    suspend fun customerJobs(phone: String): List<CustomerJobView> = db.query {
-        val customerIds = customers.listByPhone(phone).map { it.id }
+    /** Jobs on every vehicle recorded under the customer's email, newest first. */
+    suspend fun customerJobs(email: String): List<CustomerJobView> = db.query {
+        val customerIds = customers.listByEmail(email).map { it.id }
         val vehicleIds = vehicles.listForCustomers(customerIds).map { it.id }
         jobs.listForVehicles(vehicleIds).sortedByDescending { it.createdAt }.map(::toCustomerView)
     }
 
-    suspend fun respondAsCustomer(phone: String, jobId: String, request: QuoteResponseRequest): CustomerJobView {
+    suspend fun respondAsCustomer(email: String, jobId: String, request: QuoteResponseRequest): CustomerJobView {
         val job = db.query {
             val job = jobs.findById(jobId)
-            if (job == null || vehicleOf(job).customerPhone != phone) throw NotFound("Job not found")
+            if (job == null || vehicleOf(job).customerEmail.lowercase() != email) throw NotFound("Job not found")
             job
         }
         return respond(job, request.accept, request.comment)
@@ -251,15 +251,18 @@ class JobService(
 
     suspend fun linkView(token: String): CustomerJobView = db.query { toCustomerView(byLink(token)) }
 
-    /** Texts a code to the customer's number, to confirm it's them before they answer a quote. */
+    /** Emails a code to the customer, to confirm it's them before they answer a quote. */
     suspend fun linkRequestCode(token: String) {
-        val phone = db.query { vehicleOf(byLink(token)).customerPhone }
-        customerApp.sendCode(phone)
+        val address = db.query { vehicleOf(byLink(token)).customerEmail }
+        if (address.isBlank()) throw BadRequest("The workshop has no email for you. Ask them to add it, or answer by phone.")
+        customerApp.sendQuoteCode(address)
     }
 
     suspend fun linkRespond(token: String, request: LinkQuoteResponseRequest): CustomerJobView {
-        val (job, phone) = db.query { byLink(token).let { it to vehicleOf(it).customerPhone } }
-        if (!customerApp.useCode(phone, request.code)) throw Unauthorized("That code is wrong or has expired")
+        val (job, address) = db.query { byLink(token).let { it to vehicleOf(it).customerEmail } }
+        if (address.isBlank() || !customerApp.useQuoteCode(address, request.code)) {
+            throw Unauthorized("That code is wrong or has expired")
+        }
         return respond(job, request.accept, request.comment)
     }
 
@@ -304,10 +307,15 @@ class JobService(
         return view
     }
 
-    /** SMS (with the link) plus push and inbox. A failed SMS is logged: the push and inbox still work. */
+    /** Email (with the link) plus push and inbox. A failed email is logged: the push and inbox still work. */
     private suspend fun tellCustomer(job: JobDto, title: String, body: String) {
+        val address = db.query { vehicles.findById(job.vehicleId)?.customerEmail.orEmpty().lowercase() }
+        if (address.isBlank()) {
+            log.info("No email for the customer of job {}: they only see it through the link", job.id)
+            return
+        }
         notifications.notify(
-            listOf(job.customerPhone),
+            listOf(address),
             NotificationKind.SERVICE_JOB,
             title = title.take(120),
             body = body.take(1000),
@@ -315,9 +323,9 @@ class JobService(
             extra = mapOf("jobId" to job.id, "link" to job.customerLink),
         )
         try {
-            sms.send(job.customerPhone, "AxleOS: $title. $body")
+            email.send(address, "AxleOS: $title", body)
         } catch (e: Exception) {
-            log.warn("SMS to the customer failed for job {}", job.id, e)
+            log.warn("Email to the customer failed for job {}", job.id, e)
         }
     }
 
@@ -371,7 +379,7 @@ class JobService(
             stage = job.stage,
             videos = shown.sortedBy { it.createdAt }.map { toVideoDto(job, it) },
             quote = jobs.quotes(job.id).firstOrNull { it.status != QuoteStatus.SUPERSEDED },
-            maskedPhone = "•••• " + vehicle.customerPhone.takeLast(4),
+            maskedEmail = maskEmail(vehicle.customerEmail),
             createdAt = job.createdAt,
             updatedAt = job.updatedAt,
         )
@@ -397,4 +405,11 @@ class JobService(
         const val QUOTE_SENT_NOTE = "Quote sent, waiting for your approval"
         const val CHANGES_REQUESTED_NOTE = "You asked for changes. Your mechanic is preparing a new quote."
     }
+}
+
+/** "anita@gmail.com" -> "an•••@gmail.com", so the link page shows where the code went without giving it away. */
+internal fun maskEmail(address: String): String {
+    val at = address.indexOf('@')
+    if (at <= 0) return ""
+    return address.take(minOf(2, at)) + "•••" + address.substring(at)
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Badge
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +54,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,7 +76,10 @@ import com.zeezaglobal.axleos.api.NotificationKind
 import com.zeezaglobal.axleos.api.VehicleStatus
 import kotlin.time.Clock
 import kotlin.time.Instant
+import com.zeezaglobal.axleos.data.GoogleSignIn
 import com.zeezaglobal.axleos.platform.SystemBackHandler
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.zeezaglobal.axleos.ui.ErrorText
 import com.zeezaglobal.axleos.ui.FormPage
 import com.zeezaglobal.axleos.ui.PrimaryButton
@@ -80,17 +90,49 @@ import com.zeezaglobal.axleos.ui.TeslaCard
 import com.zeezaglobal.axleos.ui.axleExtra
 import com.zeezaglobal.axleos.ui.teslaTextFieldColors
 
+/** @param google Google sign-in on this phone, or null where it isn't available. */
 @Composable
-fun CustomerApp(viewModel: CustomerViewModel) {
+fun CustomerApp(viewModel: CustomerViewModel, google: GoogleSignIn? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val googleOnServer by viewModel.googleEnabled.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    // Null hides the button.
+    val onGoogle: (() -> Unit)? = if (google != null && googleOnServer) {
+        {
+            scope.launch {
+                try {
+                    google.idToken()?.let(viewModel::signInWithGoogle)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    viewModel.googleFailed(e.message)
+                }
+            }
+        }
+    } else null
     when (val screen = state.screen) {
         CustomerScreen.Starting -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
-        CustomerScreen.EnterPhone -> PhoneScreen(state.busy, state.error, viewModel::sendCode)
-        is CustomerScreen.EnterCode -> {
-            SystemBackHandler(onBack = viewModel::changeNumber)
-            CodeScreen(screen, state.busy, state.error, viewModel::verify, viewModel::resendCode, viewModel::changeNumber)
+        is CustomerScreen.SignIn -> SignInScreen(
+            screen, state.busy, state.error, onGoogle, viewModel::login,
+            onSignUp = viewModel::showSignUp, onForgot = viewModel::showForgotPassword,
+        )
+        is CustomerScreen.SignUp -> {
+            SystemBackHandler(onBack = viewModel::back)
+            SignUpScreen(screen, state.busy, state.error, onGoogle, viewModel::signUp, onSignIn = viewModel::showSignIn)
+        }
+        is CustomerScreen.VerifyEmail -> {
+            SystemBackHandler(onBack = viewModel::back)
+            VerifyEmailScreen(screen, state.busy, state.error, viewModel::verifyEmail, viewModel::resendCode, viewModel::back)
+        }
+        is CustomerScreen.ForgotPassword -> {
+            SystemBackHandler(onBack = viewModel::back)
+            ForgotPasswordScreen(screen, state.busy, state.error, viewModel::sendResetCode, viewModel::back)
+        }
+        is CustomerScreen.ResetPassword -> {
+            SystemBackHandler(onBack = viewModel::back)
+            ResetPasswordScreen(screen, state.busy, state.error, viewModel::resetPassword, viewModel::resendCode, viewModel::back)
         }
         is CustomerScreen.Home -> {
             val job = screen.openJob
@@ -110,61 +152,238 @@ fun CustomerApp(viewModel: CustomerViewModel) {
 }
 
 @Composable
-private fun PhoneScreen(busy: Boolean, error: String?, onSend: (String) -> Unit) {
-    var phone by rememberSaveable { mutableStateOf("") }
+private fun SignInScreen(
+    screen: CustomerScreen.SignIn,
+    busy: Boolean,
+    error: String?,
+    onGoogle: (() -> Unit)?,
+    onLogin: (String, String) -> Unit,
+    onSignUp: (String) -> Unit,
+    onForgot: (String) -> Unit,
+) {
+    var email by rememberSaveable(screen) { mutableStateOf(screen.email) }
+    var password by rememberSaveable(screen) { mutableStateOf("") }
     FormPage(title = "AxleOS", subtitle = "See your vehicles and their service at your workshop.") {
-        OutlinedTextField(
-            value = phone,
-            onValueChange = { value -> phone = value.filter { it.isDigit() || it in "+ -" }.take(18) },
-            label = { Text("Mobile number") },
-            supportingText = { Text("Use the number your workshop has. We'll text you a code.") },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            colors = teslaTextFieldColors(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onSend(phone) }),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (onGoogle != null) {
+            GoogleButton(busy, onGoogle)
+            OrDivider()
+        }
+        EmailField(email, { email = it }, supporting = "Use the email your workshop has.")
+        PasswordField(password, { password = it }, label = "Password", onDone = { onLogin(email, password) })
         ErrorText(error)
-        PrimaryButton("Send code", busy) { onSend(phone) }
+        PrimaryButton("Sign in", busy) { onLogin(email, password) }
+        TextButton(onClick = { onForgot(email) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Forgot password?")
+        }
+        TextButton(onClick = { onSignUp(email) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("New here? Create an account")
+        }
     }
 }
 
 @Composable
-private fun CodeScreen(
-    screen: CustomerScreen.EnterCode,
+private fun SignUpScreen(
+    screen: CustomerScreen.SignUp,
+    busy: Boolean,
+    error: String?,
+    onGoogle: (() -> Unit)?,
+    onSignUp: (String, String, String) -> Unit,
+    onSignIn: (String) -> Unit,
+) {
+    var name by rememberSaveable(screen) { mutableStateOf("") }
+    var email by rememberSaveable(screen) { mutableStateOf(screen.email) }
+    var password by rememberSaveable(screen) { mutableStateOf("") }
+    FormPage(title = "Create your account", subtitle = "Use the email you gave your workshop, so your vehicles show up.") {
+        if (onGoogle != null) {
+            GoogleButton(busy, onGoogle)
+            OrDivider()
+        }
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it.take(120) },
+            label = { Text("Your name") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = teslaTextFieldColors(),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        EmailField(email, { email = it }, supporting = "We'll email you a code to confirm it.")
+        PasswordField(
+            password, { password = it },
+            label = "Password",
+            supporting = "At least ${CustomerViewModel.MIN_PASSWORD} characters",
+            onDone = { onSignUp(name, email, password) },
+        )
+        ErrorText(error)
+        PrimaryButton("Create account", busy) { onSignUp(name, email, password) }
+        TextButton(onClick = { onSignIn(email) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Already have an account? Sign in")
+        }
+    }
+}
+
+@Composable
+private fun VerifyEmailScreen(
+    screen: CustomerScreen.VerifyEmail,
     busy: Boolean,
     error: String?,
     onVerify: (String) -> Unit,
     onResend: () -> Unit,
-    onChangeNumber: () -> Unit,
+    onBack: () -> Unit,
 ) {
-    var code by rememberSaveable(screen.phone) { mutableStateOf("") }
-    FormPage(title = "Enter the code", subtitle = "We texted a ${CustomerViewModel.CODE_LENGTH}-digit code to ${screen.phone}.") {
-        OutlinedTextField(
-            value = code,
-            onValueChange = { value ->
-                code = value.filter(Char::isDigit).take(CustomerViewModel.CODE_LENGTH)
-                // Sign in as soon as the last digit is typed.
-                if (code.length == CustomerViewModel.CODE_LENGTH && !busy) onVerify(code)
-            },
-            label = { Text("Code") },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            colors = teslaTextFieldColors(),
-            textStyle = TextStyle(fontSize = 24.sp, letterSpacing = 8.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onVerify(code) }),
-            modifier = Modifier.fillMaxWidth(),
+    var code by rememberSaveable(screen.email) { mutableStateOf("") }
+    FormPage(title = "Check your email", subtitle = "We sent a ${CustomerViewModel.CODE_LENGTH}-digit code to ${screen.email}. It can take a minute, and may land in spam.") {
+        CodeField(code, { value ->
+            code = value
+            // Confirm as soon as the last digit is typed.
+            if (code.length == CustomerViewModel.CODE_LENGTH && !busy) onVerify(code)
+        }, onDone = { onVerify(code) })
+        ErrorText(error)
+        PrimaryButton("Confirm email", busy) { onVerify(code) }
+        ResendButton(screen.resendInSeconds, busy, onResend)
+        TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Back to sign in")
+        }
+    }
+}
+
+@Composable
+private fun ForgotPasswordScreen(
+    screen: CustomerScreen.ForgotPassword,
+    busy: Boolean,
+    error: String?,
+    onSend: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    var email by rememberSaveable(screen) { mutableStateOf(screen.email) }
+    FormPage(title = "Reset your password", subtitle = "We'll email you a code to set a new one.") {
+        EmailField(email, { email = it }, onDone = { onSend(email) })
+        ErrorText(error)
+        PrimaryButton("Send code", busy) { onSend(email) }
+        TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Back to sign in")
+        }
+    }
+}
+
+@Composable
+private fun ResetPasswordScreen(
+    screen: CustomerScreen.ResetPassword,
+    busy: Boolean,
+    error: String?,
+    onReset: (String, String) -> Unit,
+    onResend: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var code by rememberSaveable(screen.email) { mutableStateOf("") }
+    var password by rememberSaveable(screen.email) { mutableStateOf("") }
+    FormPage(
+        title = "Set a new password",
+        subtitle = "If ${screen.email} has an account, we've emailed it a ${CustomerViewModel.CODE_LENGTH}-digit code.",
+    ) {
+        CodeField(code, { code = it }, onDone = {})
+        PasswordField(
+            password, { password = it },
+            label = "New password",
+            supporting = "At least ${CustomerViewModel.MIN_PASSWORD} characters",
+            onDone = { onReset(code, password) },
         )
         ErrorText(error)
-        PrimaryButton("Sign in", busy) { onVerify(code) }
-        TextButton(onClick = onResend, enabled = !busy && screen.resendInSeconds == 0, modifier = Modifier.fillMaxWidth()) {
-            Text(if (screen.resendInSeconds > 0) "Resend code in ${screen.resendInSeconds}s" else "Resend code")
+        PrimaryButton("Save and sign in", busy) { onReset(code, password) }
+        ResendButton(screen.resendInSeconds, busy, onResend)
+        TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Back to sign in")
         }
-        TextButton(onClick = onChangeNumber, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text("Use a different number")
-        }
+    }
+}
+
+@Composable
+private fun EmailField(value: String, onChange: (String) -> Unit, supporting: String? = null, onDone: (() -> Unit)? = null) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onChange(it.filterNot(Char::isWhitespace).take(254)) },
+        label = { Text("Email") },
+        supportingText = supporting?.let { { Text(it) } },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors = teslaTextFieldColors(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Next),
+        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun PasswordField(value: String, onChange: (String) -> Unit, label: String, supporting: String? = null, onDone: () -> Unit) {
+    var visible by rememberSaveable { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onChange(it.take(72)) },
+        label = { Text(label) },
+        supportingText = supporting?.let { { Text(it) } },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors = teslaTextFieldColors(),
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            TextButton(onClick = { visible = !visible }) { Text(if (visible) "Hide" else "Show") }
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun CodeField(value: String, onChange: (String) -> Unit, onDone: () -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onChange(it.filter(Char::isDigit).take(CustomerViewModel.CODE_LENGTH)) },
+        label = { Text("Code") },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors = teslaTextFieldColors(),
+        textStyle = TextStyle(fontSize = 24.sp, letterSpacing = 8.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun ResendButton(resendInSeconds: Int, busy: Boolean, onResend: () -> Unit) {
+    TextButton(onClick = onResend, enabled = !busy && resendInSeconds == 0, modifier = Modifier.fillMaxWidth()) {
+        Text(if (resendInSeconds > 0) "Send a new code in ${resendInSeconds}s" else "Send a new code")
+    }
+}
+
+/** "Continue with Google", styled like the secondary button. */
+@Composable
+private fun GoogleButton(busy: Boolean, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth().height(56.dp),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, axleExtra().hairline),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Text("G", color = Color(0xFF4285F4), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Spacer(Modifier.width(12.dp))
+        Text("Continue with Google", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun OrDivider() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        HorizontalDivider(Modifier.weight(1f), color = axleExtra().hairline)
+        Text("or", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider(Modifier.weight(1f), color = axleExtra().hairline)
     }
 }
 
@@ -194,7 +413,7 @@ private fun HomeScreen(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
-                        Text(profile.phone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(profile.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 actions = {
@@ -420,7 +639,7 @@ private fun NoVehicles(profile: CustomerProfile) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("No vehicles yet", style = MaterialTheme.typography.titleMedium)
             Text(
-                "When your workshop adds your vehicle under ${profile.phone}, it shows up here.",
+                "When your workshop adds your vehicle under ${profile.email}, it shows up here. Ask them to use this email.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

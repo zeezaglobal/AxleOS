@@ -1,6 +1,7 @@
 package com.zeezaglobal.axleos.customers
 
 import com.zeezaglobal.axleos.api.CreateCustomerRequest
+import com.zeezaglobal.axleos.api.UpdateCustomerRequest
 import com.zeezaglobal.axleos.auth.JWT_AUTH
 import com.zeezaglobal.axleos.auth.currentUser
 import io.ktor.http.HttpStatusCode
@@ -9,6 +10,7 @@ import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 
@@ -16,6 +18,7 @@ import io.ktor.server.routing.route
  * GET  /customers?branchId=...   customers the caller can see, newest first
  * POST /customers                add a customer to one of the caller's branches
  * GET  /customers/{id}
+ * PATCH /customers/{id}              {name?, phone?, email?}
  */
 fun Route.customerRoutes(service: CustomerService) {
     authenticate(JWT_AUTH) {
@@ -28,6 +31,9 @@ fun Route.customerRoutes(service: CustomerService) {
             }
             get("/{id}") {
                 call.respond(service.get(call.currentUser(), call.parameters["id"]!!))
+            }
+            patch("/{id}") {
+                call.respond(service.update(call.currentUser(), call.parameters["id"]!!, call.receive<UpdateCustomerRequest>()))
             }
         }
     }
